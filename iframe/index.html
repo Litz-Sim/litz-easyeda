@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hans">
+	<head>
+		<title>Litz 仿真器</title>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<style>
+			:root {
+				color-scheme: light;
+				font-family:
+					-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+					sans-serif;
+			}
+			body {
+				margin: 0;
+				padding: 24px;
+				background: #fbfaf7;
+				color: #44403c;
+			}
+			h1 {
+				margin: 0 0 4px;
+				font-size: 18px;
+				font-weight: 600;
+				color: #1c1917;
+			}
+			p {
+				margin: 0 0 16px;
+				font-size: 13px;
+				color: #78716c;
+			}
+			#status {
+				font-size: 13px;
+			}
+			#project {
+				margin: 12px 0 0;
+				padding: 12px;
+				border: 1px solid #e7e5e4;
+				border-radius: 8px;
+				background: #fff;
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 12px;
+				white-space: pre-wrap;
+			}
+			.error {
+				color: #b91c1c;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>Litz 仿真器</h1>
+		<p>固件级电路仿真，运行在嘉立创EDA专业版里。</p>
+		<div id="status">正在读取当前工程…</div>
+		<pre id="project" hidden></pre>
+		<script>
+			(async () => {
+				const status = document.getElementById('status');
+				const project = document.getElementById('project');
+				try {
+					if (typeof eda === 'undefined') {
+						throw new Error('eda API 不可用，请通过扩展菜单打开此窗口');
+					}
+					const info = await eda.dmt_Project.getCurrentProjectInfo();
+					if (!info) {
+						status.textContent = '当前没有打开的工程。请先打开一个工程，再从 Litz 菜单启动仿真。';
+						return;
+					}
+					status.textContent = `当前工程：${info.friendlyName || info.name || info.uuid}`;
+					project.hidden = false;
+					project.textContent = JSON.stringify(info, null, 2);
+				} catch (error) {
+					status.classList.add('error');
+					status.textContent = error instanceof Error ? error.message : String(error);
+				}
+			})();
+		</script>
+	</body>
+</html>

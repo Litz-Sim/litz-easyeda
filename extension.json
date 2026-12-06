@@ -1,0 +1,49 @@
+{
+	"name": "litz-easyeda",
+	"uuid": "bd5f34e2cf8b4fe9881c85002aa9b200",
+	"displayName": "Litz 仿真器",
+	"description": "在嘉立创EDA专业版中运行 Litz 的固件级电路仿真",
+	"version": "0.1.0",
+	"publisher": "RedElectricity",
+	"engines": {
+		"eda": "^3.2.0"
+	},
+	"license": "Apache-2.0",
+	"repository": {
+		"type": "github",
+		"url": ""
+	},
+	"categories": "Other",
+	"keywords": [
+		"Tool",
+		"Simulation"
+	],
+	"images": {
+		"logo": "./images/logo.png"
+	},
+	"homepage": "",
+	"bugs": "",
+	"activationEvents": {},
+	"entry": "./dist/index",
+	"dependentExtensions": {},
+	"headerMenus": {
+		"sch": [
+			{
+				"id": "litz-menu",
+				"title": "Litz",
+				"menuItems": [
+					{
+						"id": "litz-run",
+						"title": "Run Simulation...",
+						"registerFn": "openSimulator"
+					},
+					{
+						"id": "litz-about",
+						"title": "About Litz...",
+						"registerFn": "about"
+					}
+				]
+			}
+		]
+	}
+}
