@@ -14,8 +14,12 @@
 		"compile": "rimraf ./dist/ && ts-node ./config/esbuild.prod.ts",
 		"lint": "eslint",
 		"fix": "eslint --fix",
-		"build": "npm run compile && ts-node ./build/packaged.ts",
-		"debug": "ts-node ./build/dev.ts"
+		"build:iframe": "ts-node ./build/iframe.ts",
+		"build": "npm run compile && npm run build:iframe && ts-node ./build/packaged.ts",
+		"debug": "npm run build:iframe && ts-node ./build/dev.ts"
+	},
+	"dependencies": {
+		"@litz-sim/litz": "^0.14.0"
 	},
 	"devDependencies": {
 		"@antfu/eslint-config": "^5.4.1",

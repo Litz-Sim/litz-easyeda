@@ -4,6 +4,12 @@
 /coverage/
 /dist/
 /build/dist/
+/build/*.log
+/build/*.pid
+/iframe/app.js
+/iframe/litz_wasm.wasm
+/iframe/blinky.diagram.json
+/iframe/blinky.bin
 /node_modules/
 /.eslintcache
 debug.log

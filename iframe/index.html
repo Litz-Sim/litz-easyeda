@@ -10,68 +10,212 @@
 				font-family:
 					-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
 					sans-serif;
+				--stone-900: #1c1917;
+				--stone-700: #44403c;
+				--stone-500: #78716c;
+				--stone-300: #d6d3d1;
+				--stone-200: #e7e5e4;
+				--cream: #fbfaf7;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html,
+			body {
+				height: 100%;
+				margin: 0;
 			}
 			body {
-				margin: 0;
-				padding: 24px;
-				background: #fbfaf7;
-				color: #44403c;
+				display: flex;
+				flex-direction: column;
+				background: var(--cream);
+				color: var(--stone-700);
+				font-size: 13px;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				padding: 12px 16px;
+				border-bottom: 1px solid var(--stone-200);
+				background: #fff;
 			}
 			h1 {
-				margin: 0 0 4px;
-				font-size: 18px;
+				margin: 0;
+				font-size: 15px;
 				font-weight: 600;
-				color: #1c1917;
-			}
-			p {
-				margin: 0 0 16px;
-				font-size: 13px;
-				color: #78716c;
+				color: var(--stone-900);
 			}
 			#status {
-				font-size: 13px;
+				margin: 0;
+				color: var(--stone-500);
+				font-variant-numeric: tabular-nums;
 			}
-			#project {
-				margin: 12px 0 0;
-				padding: 12px;
-				border: 1px solid #e7e5e4;
-				border-radius: 8px;
+			#status.error {
+				color: #b91c1c;
+			}
+			.actions {
+				display: flex;
+				gap: 8px;
+				margin-left: auto;
+			}
+			button {
+				height: 28px;
+				padding: 0 14px;
+				border: 1px solid var(--stone-300);
+				border-radius: 6px;
 				background: #fff;
+				color: var(--stone-700);
+				font: inherit;
+				cursor: pointer;
+			}
+			button:hover {
+				background: #f5f5f4;
+			}
+			button.paused {
+				background: var(--stone-900);
+				border-color: var(--stone-900);
+				color: #fff;
+			}
+			main {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) 300px;
+				gap: 16px;
+				min-height: 0;
+				flex: 1;
+				padding: 16px;
+			}
+			.board {
+				position: relative;
+				display: grid;
+				place-items: center;
+				border: 1px solid var(--stone-200);
+				border-radius: 10px;
+				background:
+					radial-gradient(circle at 30% 20%, #ffffff, transparent 60%),
+					repeating-linear-gradient(0deg, #f1efec 0 1px, transparent 1px 20px),
+					repeating-linear-gradient(90deg, #f1efec 0 1px, transparent 1px 20px);
+			}
+			.chip {
+				position: relative;
+				width: 190px;
+				height: 240px;
+				border-radius: 12px;
+				background: linear-gradient(145deg, #2b2b2e, #151517);
+				box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+			}
+			.chip::before {
+				content: '';
+				position: absolute;
+				inset: 18px;
+				border-radius: 6px;
+				border: 1px solid #3f3f46;
+				background: linear-gradient(160deg, transparent, rgb(255 255 255 / 4%));
+			}
+			.chip-label {
+				position: absolute;
+				left: 18px;
+				bottom: 18px;
+				color: #a8a29e;
 				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-				font-size: 12px;
+				font-size: 10px;
+				line-height: 1.4;
+			}
+			.led-wire {
+				position: absolute;
+				top: 94px;
+				right: -96px;
+				width: 96px;
+				height: 2px;
+				background: #2f8f4e;
+			}
+			.led {
+				position: absolute;
+				top: 70px;
+				right: -136px;
+				width: 40px;
+				height: 40px;
+				border: 2px solid #7f1d1d;
+				border-radius: 50%;
+				background: #4c1d1d;
+				transition: background 40ms linear, box-shadow 40ms linear;
+			}
+			.led.on {
+				background: #ef4444;
+				box-shadow:
+					0 0 0 4px rgb(239 68 68 / 18%),
+					0 0 24px 6px rgb(239 68 68 / 55%);
+			}
+			.led-label {
+				position: absolute;
+				top: 116px;
+				right: -146px;
+				width: 60px;
+				text-align: center;
+				color: var(--stone-500);
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 10px;
+			}
+			.serial {
+				display: flex;
+				flex-direction: column;
+				min-height: 0;
+				border: 1px solid var(--stone-200);
+				border-radius: 10px;
+				background: #fff;
+			}
+			.serial h2 {
+				margin: 0;
+				padding: 8px 12px;
+				border-bottom: 1px solid var(--stone-200);
+				color: var(--stone-500);
+				font-size: 11px;
+				font-weight: 500;
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+			}
+			#serial {
+				flex: 1;
+				margin: 0;
+				padding: 10px 12px;
+				overflow: auto;
+				color: var(--stone-700);
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 11px;
+				line-height: 1.45;
 				white-space: pre-wrap;
 			}
-			.error {
-				color: #b91c1c;
+			footer {
+				padding: 0 16px 12px;
+				color: var(--stone-500);
+				font-size: 11px;
 			}
 		</style>
 	</head>
 	<body>
-		<h1>Litz 仿真器</h1>
-		<p>固件级电路仿真，运行在嘉立创EDA专业版里。</p>
-		<div id="status">正在读取当前工程…</div>
-		<pre id="project" hidden></pre>
-		<script>
-			(async () => {
-				const status = document.getElementById('status');
-				const project = document.getElementById('project');
-				try {
-					if (typeof eda === 'undefined') {
-						throw new Error('eda API 不可用，请通过扩展菜单打开此窗口');
-					}
-					const info = await eda.dmt_Project.getCurrentProjectInfo();
-					if (!info) {
-						status.textContent = '当前没有打开的工程。请先打开一个工程，再从 Litz 菜单启动仿真。';
-						return;
-					}
-					status.textContent = `当前工程：${info.friendlyName || info.name || info.uuid}`;
-					project.hidden = false;
-					project.textContent = JSON.stringify(info, null, 2);
-				} catch (error) {
-					status.classList.add('error');
-					status.textContent = error instanceof Error ? error.message : String(error);
-				}
-			})();
-		</script>
+		<header>
+			<h1>Litz 仿真器</h1>
+			<p id="status">准备中…</p>
+			<div class="actions">
+				<button id="run" type="button">运行</button>
+				<button id="reset" type="button">复位</button>
+			</div>
+		</header>
+		<main>
+			<section class="board">
+				<div class="chip">
+					<div class="chip-label">ESP32-C3<br />DevKitM-1</div>
+					<div class="led-wire"></div>
+					<div class="led" id="led"></div>
+					<div class="led-label">GPIO8 · LED</div>
+				</div>
+			</section>
+			<section class="serial">
+				<h2>串口</h2>
+				<pre id="serial"></pre>
+			</section>
+		</main>
+		<footer>内置示例 Blinky：ESP32-C3 通过 220 Ω 电阻点亮 GPIO8 上的 LED。</footer>
+		<script type="module" src="./app.js"></script>
 	</body>
 </html>
