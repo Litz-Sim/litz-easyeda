@@ -1,9 +1,11 @@
 /.git/
+/.github/
 /.husky/
 /.vscode/
 /build/
 /config/
 /coverage/
+/examples/
 /node_modules/
 /src/
 /.editorconfig

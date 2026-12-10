@@ -14,6 +14,7 @@
 		"compile": "rimraf ./dist/ && ts-node ./config/esbuild.prod.ts",
 		"lint": "eslint",
 		"fix": "eslint --fix",
+		"test": "node --experimental-strip-types --test tests/*.test.ts",
 		"build:iframe": "ts-node ./build/iframe.ts",
 		"build": "npm run compile && npm run build:iframe && ts-node ./build/packaged.ts",
 		"debug": "npm run build:iframe && ts-node ./build/dev.ts"
