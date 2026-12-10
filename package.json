@@ -1,7 +1,7 @@
 {
 	"name": "litz-easyeda",
 	"type": "module",
-	"version": "0.1.0",
+	"version": "0.3.0",
 	"private": true,
 	"description": "Litz firmware-level circuit simulation inside EasyEDA Pro",
 	"author": "RedElectricity",
@@ -19,7 +19,7 @@
 		"debug": "npm run build:iframe && ts-node ./build/dev.ts"
 	},
 	"dependencies": {
-		"@litz-sim/litz": "^0.14.0"
+		"@litz-sim/litz": "^0.16.10"
 	},
 	"devDependencies": {
 		"@antfu/eslint-config": "^5.4.1",

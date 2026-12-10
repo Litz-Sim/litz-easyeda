@@ -3,7 +3,7 @@
 	"uuid": "bd5f34e2cf8b4fe9881c85002aa9b200",
 	"displayName": "Litz 仿真器",
 	"description": "在嘉立创EDA专业版中运行 Litz 的固件级电路仿真",
-	"version": "0.1.0",
+	"version": "0.3.0",
 	"publisher": "RedElectricity",
 	"engines": {
 		"eda": "^3.2.0"
@@ -34,12 +34,32 @@
 				"menuItems": [
 					{
 						"id": "litz-run",
-						"title": "Run Simulation...",
+						"title": "运行仿真 (示波器与串口)",
 						"registerFn": "openSimulator"
 					},
 					{
+						"id": "litz-bind",
+						"title": "绑定选中器件 Litz Part...",
+						"registerFn": "bindSelectedPart"
+					},
+					{
+						"id": "litz-unmapped",
+						"title": "高亮未映射器件",
+						"registerFn": "highlightUnmapped"
+					},
+					{
+						"id": "litz-firmware",
+						"title": "导入固件 (.bin/.elf/.uf2)...",
+						"registerFn": "loadFirmware"
+					},
+					{
+						"id": "litz-sync",
+						"title": "同步原理图",
+						"registerFn": "syncSchematic"
+					},
+					{
 						"id": "litz-about",
-						"title": "About Litz...",
+						"title": "关于 Litz...",
 						"registerFn": "about"
 					}
 				]

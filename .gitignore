@@ -6,7 +6,11 @@
 /build/dist/
 /build/*.log
 /build/*.pid
+/build/*.js
+/build/*.mjs
+/build/*.json
 /iframe/app.js
+/iframe/index.html
 /iframe/litz_wasm.wasm
 /iframe/blinky.diagram.json
 /iframe/blinky.bin

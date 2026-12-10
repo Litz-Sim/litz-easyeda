@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Litz 仿真监控</title>
+	<style>
+		:root {
+			--bg: #141614;
+			--panel: #1b1e1b;
+			--line: #2a2e29;
+			--ink: #e4e8e1;
+			--muted: #8b9487;
+			--accent: #35d06e;
+			--red: #e05248;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+			background: var(--bg);
+			color: var(--ink);
+			height: 100vh;
+			display: flex;
+			flex-direction: column;
+			font-size: 12px;
+		}
+		header {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 6px;
+			padding: 7px 10px;
+			background: var(--panel);
+			border-bottom: 1px solid var(--line);
+		}
+		button, label.btn {
+			appearance: none;
+			border: 1px solid var(--line);
+			background: #222622;
+			color: var(--ink);
+			padding: 4px 9px;
+			font-size: 11.5px;
+			cursor: pointer;
+			display: inline-flex;
+			align-items: center;
+			gap: 5px;
+		}
+		button:hover, label.btn:hover { background: #2c312c; }
+		button.primary {
+			background: #248a4b;
+			color: #fff;
+			border-color: #248a4b;
+		}
+		button.primary.running {
+			background: var(--red);
+			border-color: var(--red);
+		}
+		.status {
+			margin-left: auto;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 11px;
+			color: var(--muted);
+		}
+		.status.error { color: var(--red); }
+		.io-bar {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 10px;
+			padding: 5px 10px;
+			background: #171a17;
+			border-bottom: 1px solid var(--line);
+			font-size: 11px;
+		}
+		.io-bar:empty { display: none; }
+		.io-item {
+			display: inline-flex;
+			align-items: center;
+			gap: 5px;
+			color: var(--muted);
+		}
+		.led-dot {
+			width: 9px;
+			height: 9px;
+			border-radius: 50%;
+			background: #3a3f3a;
+			border: 1px solid rgba(255,255,255,0.15);
+		}
+		.led-dot.on {
+			background: #35d06e;
+			box-shadow: 0 0 8px rgba(53, 208, 110, 0.75);
+		}
+		.scope-wrap {
+			flex: 1;
+			min-height: 200px;
+			padding: 8px 10px;
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+		}
+		.scope-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+		.probe-bar {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			flex-wrap: wrap;
+		}
+		.probe-pill {
+			font-family: ui-monospace, monospace;
+			font-size: 10.5px;
+			padding: 2px 6px;
+			background: #222622;
+			border: 1px solid var(--line);
+			color: var(--ink);
+		}
+		.probe-form {
+			display: inline-flex;
+			gap: 4px;
+		}
+		.probe-form input {
+			width: 145px;
+			background: #101210;
+			color: var(--ink);
+			border: 1px solid var(--line);
+			padding: 3px 6px;
+			font-size: 11px;
+			font-family: ui-monospace, monospace;
+			outline: none;
+		}
+		canvas#scope {
+			width: 100%;
+			flex: 1;
+			min-height: 160px;
+			background: #101210;
+			border: 1px solid var(--line);
+			display: block;
+		}
+		.serial-wrap {
+			height: 175px;
+			border-top: 1px solid var(--line);
+			background: #111311;
+			display: flex;
+			flex-direction: column;
+		}
+		.serial-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 4px 10px;
+			border-bottom: 1px solid var(--line);
+			font-size: 11px;
+			color: var(--muted);
+		}
+		pre#serial {
+			flex: 1;
+			margin: 0;
+			padding: 6px 10px;
+			overflow-y: auto;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 11.5px;
+			line-height: 1.45;
+			white-space: pre-wrap;
+			color: #d7e3d4;
+		}
+		.serial-tx {
+			display: flex;
+			border-top: 1px solid var(--line);
+		}
+		.serial-tx input {
+			flex: 1;
+			background: transparent;
+			border: none;
+			color: #fff;
+			padding: 5px 10px;
+			font-family: ui-monospace, monospace;
+			font-size: 11.5px;
+			outline: none;
+		}
+		.serial-tx button {
+			background: #222622;
+			color: #fff;
+			border: none;
+			border-left: 1px solid var(--line);
+		}
+		.log-wrap {
+			max-height: 130px;
+			border-top: 1px solid var(--line);
+			background: #0d0f0d;
+			display: flex;
+			flex-direction: column;
+		}
+		.log-wrap.hidden { display: none; }
+		pre#boot-log {
+			flex: 1;
+			margin: 0;
+			padding: 6px 10px;
+			overflow-y: auto;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 11px;
+			line-height: 1.4;
+			white-space: pre-wrap;
+			color: #9ed9b0;
+		}
+	</style>
+</head>
+<body>
+	<header>
+		<button id="run" type="button" class="primary">运行</button>
+		<button id="reset" type="button">复位</button>
+		<label class="btn" title="也可在立创顶部菜单「Litz -> 导入固件」选择">
+			<span id="fw-label">固件 (.bin/.elf)</span>
+			<input id="firmware" type="file" accept=".bin,.elf,.uf2" hidden />
+		</label>
+		<label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;color:var(--muted);">
+			<input id="analog" type="checkbox" checked />
+			<span>MNA</span>
+		</label>
+		<button id="vcd" type="button">导出 VCD</button>
+		<button id="toggle-log" type="button">日志</button>
+		<span id="status" class="status">初始化中…</span>
+	</header>
+
+	<div id="io-bar" class="io-bar"></div>
+
+	<main class="scope-wrap">
+		<div class="scope-head">
+			<div id="probe-bar" class="probe-bar"></div>
+			<form id="probe-form" class="probe-form">
+				<input id="probe-point" type="text" placeholder="加探针如 U1:GPIO8" />
+				<button type="submit">+</button>
+			</form>
+		</div>
+		<canvas id="scope"></canvas>
+	</main>
+
+	<div class="serial-wrap">
+		<div class="serial-head">
+			<span>UART 串口 · <span id="scope-meta" style="font-family:ui-monospace,monospace;">0 ms</span></span>
+			<button id="clear-serial" type="button" style="padding:2px 6px;font-size:10px;">清空</button>
+		</div>
+		<pre id="serial"></pre>
+		<form id="serial-form" class="serial-tx">
+			<input id="serial-input" type="text" placeholder="向 MCU UART0 发送字符…" />
+			<button type="submit">发送</button>
+		</form>
+	</div>
+
+	<div id="log-wrap" class="log-wrap">
+		<div class="serial-head">
+			<span>诊断日志</span>
+			<button id="clear-log" type="button" style="padding:2px 6px;font-size:10px;">清空</button>
+		</div>
+		<pre id="boot-log"></pre>
+	</div>
+
+	<script>
+		(function () {
+			var el = document.getElementById('boot-log');
+			window.__litzLog = function (msg) {
+				if (!el) return;
+				var now = new Date();
+				var ts = now.toTimeString().slice(0, 8);
+				el.textContent += '[' + ts + '] ' + msg + '\n';
+				el.scrollTop = el.scrollHeight;
+			};
+			window.addEventListener('error', function (e) {
+				window.__litzLog('ERR: ' + (e.message || 'unknown') + ' @ ' + (e.lineno || 0));
+			});
+			window.addEventListener('unhandledrejection', function (e) {
+				var r = e.reason;
+				window.__litzLog('REJ: ' + (r && r.message ? r.message : String(r)));
+			});
+			window.__litzLog('HTML loaded · proto=' + location.protocol + ' · eda=' + (typeof eda));
+		})();
+	</script>
+	<script src="./app.js"></script>
+</body>
+</html>

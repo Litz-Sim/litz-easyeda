@@ -16,6 +16,11 @@ export default {
 	globalName: 'edaEsbuildExportName', // 用于内部方法调用，请勿修改
 	treeShaking: true,
 	ignoreAnnotations: true,
-	define: {},
-	external: [],
+	define: {
+		'import.meta.url': '"https://litz.local/dist/index.js"',
+	},
+	banner: {
+		js: 'var URL = globalThis.URL || function(u, b) { this.href = b ? String(b).replace(/[^/]+$/, "") + String(u) : String(u); this.protocol = ""; };',
+	},
+	external: ['node:fs/promises'],
 } satisfies Parameters<(typeof esbuild)['build']>[0];
