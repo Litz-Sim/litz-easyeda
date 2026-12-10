@@ -78,7 +78,7 @@
 
 ### 方法一：安装预编译 `.eext` 扩展包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.3.0.eext`）。
+1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.3.1.eext`）。
 2. 打开 **嘉立创 EDA 专业版**（`v3.2+` / `v4.x`），确保已登录账号（EDA 扩展宿主需要有效登录会话）。
 3. 进入 **扩展管理器 -> 本地安装**，选择下载的 `.eext` 文件完成导入。
 

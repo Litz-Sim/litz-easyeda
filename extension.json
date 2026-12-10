@@ -3,7 +3,7 @@
 	"uuid": "bd5f34e2cf8b4fe9881c85002aa9b200",
 	"displayName": "Litz 仿真器",
 	"description": "在嘉立创EDA专业版中运行 Litz 的固件级电路仿真",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"publisher": "RedElectricity",
 	"engines": {
 		"eda": "^3.2.0"
