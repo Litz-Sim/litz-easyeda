@@ -5,12 +5,15 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,3 +34,38 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: build/dist/*.eext
+
+  mcp-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/litz_easyeda_mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/litz_easyeda_mcp/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  publish-mcp:
+    needs: [build, mcp-check]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/litz_easyeda_mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/litz_easyeda_mcp/package-lock.json
+      - run: npm install --global npm@^11
+      - run: npm ci
+      - name: Publish @litz-sim/litz_easyeda_mcp via Trusted Publisher
+        run: npm publish --provenance --access public

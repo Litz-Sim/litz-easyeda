@@ -1,4 +1,14 @@
-import type { EdaComponentInfo, EdaSchematicSnapshot } from './schematic';
+import type { EdaComponentInfo, EdaSchematicSnapshot } from './schematic.ts';
+/**
+ * Hybrid & Agentic Auto-Mapper:
+ *   Layer 1 (0ms deterministic rules): LCSC Part #, package-agnostic MCUs,
+ *     passive shorthand + package/dielectric ESR/ESL, 2/4-pin crystal filtering,
+ *     mainline audio/timing/sensor/display catalog.
+ *   Layer 2 (cache + agentic pin regularization & vendor SPICE/fallback stubs).
+ */
+import type { SessionVendorTarget } from './spice.ts';
+import { lookupPartCache } from './cache.ts';
+import { createFallbackStubSpice } from './spice.ts';
 
 export interface LitzPartSpec {
 	type: string;
@@ -10,19 +20,40 @@ export interface LitzPartSpec {
 
 export type LitzConnection = [string, string, string, string[]];
 
+export interface PassiveElectricalMeta {
+	packageCode?: string;
+	dielectric?: string;
+	esrOhms?: number;
+	eslNh?: number;
+	ratedPowerW?: number;
+	ratedVoltageV?: number;
+	numericValue?: number;
+}
+
 export interface MappedComponentSummary {
 	primitiveId: string;
 	designator: string;
 	edaName: string;
+	lcscPart?: string;
+	footprint?: string;
 	litzId: string;
 	litzType: string;
 	kind: 'mcu' | 'analog' | 'passive' | 'io';
+	source: 'explicit' | 'cache' | 'lcsc' | 'rule';
+	passiveMeta?: PassiveElectricalMeta;
+	x?: number;
+	y?: number;
 }
 
 export interface UnmappedComponentSummary {
 	primitiveId: string;
 	designator: string;
 	name: string;
+	lcscPart: string;
+	manufacturerPart: string;
+	footprint: string;
+	value: string;
+	pins: Array<{ number: string; name: string; net: string }>;
 }
 
 export interface LitzMappingResult {
@@ -32,48 +63,171 @@ export interface LitzMappingResult {
 	boardIds: string[];
 	defaultProbes: Array<{ name: string; point: string }>;
 	analogRecommended: boolean;
+	vendorTargets: SessionVendorTarget[];
+	netEndpoints: Record<string, string[]>;
 }
 
-function parseResistance(raw: string): string {
-	const s = raw.trim().toUpperCase().replace(/Ω|OHM/g, '');
-	const match = /^([\d.]+)\s*([KMG])?$/.exec(s);
-	if (!match)
-		return '1000';
-	const num = Number.parseFloat(match[1]);
+// Known LCSC Part # quick-lookup table (Layer 1 deterministic)
+const LCSC_CATALOG: Record<string, { type: string; kind: 'mcu' | 'analog' | 'passive' | 'io'; attrs?: Record<string, string | number | boolean> }> = {
+	C2824683: { type: 'board-esp32-c3-devkitm-1', kind: 'mcu' },
+	C2913202: { type: 'board-esp32-s3-devkitc-1', kind: 'mcu' },
+	C5293152: { type: 'board-esp32-c6-devkitm-1', kind: 'mcu' },
+	C2040: { type: 'board-raspberry-pi-pico', kind: 'mcu' },
+	C14877: { type: 'board-arduino-uno', kind: 'mcu' },
+	C5275498: { type: 'board-ch32v003', kind: 'mcu' },
+	C6186: { type: 'litz-voltage-regulator', kind: 'analog' },
+	C46749: { type: 'litz-ne555', kind: 'analog' },
+	C10588: { type: 'litz-lm386', kind: 'analog' },
+	C7950: { type: 'litz-opamp', kind: 'analog' },
+	C8545: { type: 'litz-nmos', kind: 'analog' },
+	C20917: { type: 'litz-pmos', kind: 'analog' },
+	C2286: { type: 'litz-led', kind: 'io', attrs: { color: 'red', vf: 1.8 } },
+	C72043: { type: 'litz-led', kind: 'io', attrs: { color: 'green', vf: 2.2 } },
+	C72041: { type: 'litz-led', kind: 'io', attrs: { color: 'blue', vf: 3.1 } },
+	C81598: { type: 'litz-diode', kind: 'analog' },
+};
+
+const PACKAGE_POWER_W: Record<string, number> = {
+	'0201': 0.05,
+	'0402': 0.0625,
+	'0603': 0.1,
+	'0805': 0.125,
+	'1206': 0.25,
+	'1210': 0.5,
+	'2512': 1.0,
+};
+
+const PACKAGE_ESL_NH: Record<string, number> = {
+	'0201': 0.35,
+	'0402': 0.5,
+	'0603': 0.75,
+	'0805': 1.0,
+	'1206': 1.25,
+};
+
+const DIELECTRIC_ESR_OHM: Record<string, number> = {
+	C0G: 0.015,
+	NP0: 0.015,
+	X7R: 0.05,
+	X5R: 0.08,
+	Y5V: 0.2,
+};
+
+/**
+ * Parse passive shorthand like `4u7`, `100n`, `10k`, `4R7`, `0R`, `2M2`, `10kΩ`.
+ * Returns normalized resistance in Ohms (as string) and numeric value.
+ */
+export function parseResistance(raw: string): { text: string; ohms: number } {
+	const cleaned = raw.trim().replace(/Ω|OHMS?/gi, '').replace(/\s+/g, '');
+	// European shorthand: 4R7, 4K7, 2M2, 0R
+	const euroMatch = /^(\d+)([RKMG])(\d+)$/i.exec(cleaned);
+	if (euroMatch) {
+		const whole = Number.parseFloat(`${euroMatch[1]}.${euroMatch[3]}`);
+		const unit = euroMatch[2].toUpperCase();
+		const mult = unit === 'K' ? 1e3 : unit === 'M' ? 1e6 : unit === 'G' ? 1e9 : 1;
+		const ohms = whole * mult;
+		return { text: String(Number(ohms.toPrecision(6))), ohms };
+	}
+	if (/^0+(?:\.0+)?R?$/i.test(cleaned)) {
+		return { text: '0.01', ohms: 0.01 };
+	}
+	const stdMatch = /^([\d.]+)\s*([RKMG])?$/i.exec(cleaned);
+	if (!stdMatch)
+		return { text: '1000', ohms: 1000 };
+	const num = Number.parseFloat(stdMatch[1]);
 	if (!Number.isFinite(num))
-		return '1000';
-	const mult = match[2] === 'K' ? 1e3 : match[2] === 'M' ? 1e6 : match[2] === 'G' ? 1e9 : 1;
-	return String(Math.round(num * mult));
+		return { text: '1000', ohms: 1000 };
+	const unit = (stdMatch[2] ?? '').toUpperCase();
+	const mult = unit === 'K' ? 1e3 : unit === 'M' ? 1e6 : unit === 'G' ? 1e9 : 1;
+	const ohms = Math.max(0.01, num * mult);
+	return { text: String(Number(ohms.toPrecision(6))), ohms };
 }
 
-function parseCapacitance(raw: string): string {
-	const s = raw.trim().toUpperCase().replace(/F/g, '');
-	const match = /^([\d.]+)\s*([UNPM])?$/.exec(s);
+export function parseCapacitance(raw: string): { text: string; farads: number } {
+	const cleaned = raw.trim().replace(/F/gi, '').replace(/\s+/g, '');
+	const euroMatch = /^(\d+)([UNPM])(\d+)$/i.exec(cleaned);
+	if (euroMatch) {
+		const num = Number.parseFloat(`${euroMatch[1]}.${euroMatch[3]}`);
+		const unit = euroMatch[2].toLowerCase();
+		const mult = unit === 'p' ? 1e-12 : unit === 'n' ? 1e-9 : unit === 'u' ? 1e-6 : 1e-3;
+		return { text: `${num}${unit}`, farads: num * mult };
+	}
+	const stdMatch = /^([\d.]+)\s*([UNPM])?$/i.exec(cleaned);
+	if (!stdMatch)
+		return { text: '100n', farads: 1e-7 };
+	const num = Number.parseFloat(stdMatch[1]);
+	const unit = (stdMatch[2] ?? '').toLowerCase();
+	const mult = unit === 'p' ? 1e-12 : unit === 'n' ? 1e-9 : unit === 'u' ? 1e-6 : unit === 'm' ? 1e-3 : 1;
+	return { text: `${stdMatch[1]}${unit}`, farads: Number.isFinite(num) ? num * mult : 1e-7 };
+}
+
+export function parseCrystalFrequencyHz(raw: string): number {
+	const s = raw.trim().toUpperCase();
+	const match = /([\d.]+)\s*(MHZ|KHZ|HZ|M|K)?/i.exec(s);
 	if (!match)
-		return '100n';
-	return `${match[1]}${(match[2] ?? '').toLowerCase()}`;
+		return 16_000_000;
+	const num = Number.parseFloat(match[1]);
+	if (!Number.isFinite(num) || num <= 0)
+		return 16_000_000;
+	const unit = (match[2] ?? '').toUpperCase();
+	if (unit === 'MHZ' || unit === 'M')
+		return Math.round(num * 1e6);
+	if (unit === 'KHZ' || unit === 'K')
+		return Math.round(num * 1e3);
+	return Math.round(num);
 }
 
-function classifyComponent(comp: EdaComponentInfo): {
+function extractPassiveMeta(comp: EdaComponentInfo, numericValue: number): PassiveElectricalMeta {
+	const hay = `${comp.footprint} ${comp.name} ${comp.manufacturerPart} ${comp.value}`.toUpperCase();
+	const pkgMatch = /\b(0201|0402|0603|0805|1206|1210|2512)\b/.exec(hay);
+	const packageCode = pkgMatch?.[1];
+	const dielMatch = /\b(C0G|NP0|X7R|X5R|Y5V)\b/.exec(hay);
+	const dielectric = dielMatch?.[1];
+	const voltMatch = /(\d+(?:\.\d+)?)\s*V\b/.exec(hay);
+	const ratedVoltageV = voltMatch ? Number.parseFloat(voltMatch[1]) : undefined;
+
+	return {
+		...(packageCode ? { packageCode } : {}),
+		...(dielectric ? { dielectric } : {}),
+		...(dielectric && DIELECTRIC_ESR_OHM[dielectric] ? { esrOhms: DIELECTRIC_ESR_OHM[dielectric] } : {}),
+		...(packageCode && PACKAGE_ESL_NH[packageCode] ? { eslNh: PACKAGE_ESL_NH[packageCode] } : {}),
+		...(packageCode && PACKAGE_POWER_W[packageCode] ? { ratedPowerW: PACKAGE_POWER_W[packageCode] } : {}),
+		...(ratedVoltageV ? { ratedVoltageV } : {}),
+		numericValue,
+	};
+}
+
+interface ClassificationResult {
 	type: string;
 	kind: 'mcu' | 'analog' | 'passive' | 'io';
+	source: 'explicit' | 'cache' | 'lcsc' | 'rule';
 	attrs?: Record<string, string | number | boolean>;
-} | null {
+	pinMap?: Record<string, string>;
+	passiveMeta?: PassiveElectricalMeta;
+	vendorTarget?: SessionVendorTarget;
+}
+
+function classifyComponent(comp: EdaComponentInfo, litzId: string): ClassificationResult | null {
 	if (comp.litzPart) {
 		const explicit = comp.litzPart.trim();
 		const kind: 'mcu' | 'analog' | 'passive' | 'io' = explicit.startsWith('board-')
 			? 'mcu'
 			: explicit === 'litz-resistor'
 				? 'passive'
-				: explicit === 'litz-led' || explicit === 'litz-pushbutton' || explicit === 'litz-ssd1306'
+				: explicit === 'litz-led' || explicit === 'litz-pushbutton' || explicit === 'litz-ssd1306' || explicit === 'litz-ws2812b'
 					? 'io'
 					: 'analog';
 		const attrs: Record<string, string | number | boolean> = {};
+		let passiveMeta: PassiveElectricalMeta | undefined;
 		if (explicit === 'litz-resistor') {
-			attrs.value = parseResistance(comp.value || comp.name);
+			const parsed = parseResistance(comp.value || comp.name);
+			attrs.value = parsed.text;
+			passiveMeta = extractPassiveMeta(comp, parsed.ohms);
 		}
 		else if (explicit === 'litz-capacitor') {
-			attrs.value = parseCapacitance(comp.value || comp.name);
+			const parsed = parseCapacitance(comp.value || comp.name);
+			attrs.value = parsed.text;
+			passiveMeta = extractPassiveMeta(comp, parsed.farads);
 		}
 		else if (explicit === 'litz-battery') {
 			const v = Number.parseFloat(comp.value);
@@ -82,69 +236,147 @@ function classifyComponent(comp: EdaComponentInfo): {
 		return {
 			type: explicit,
 			kind,
+			source: 'explicit',
 			...(Object.keys(attrs).length ? { attrs } : {}),
+			...(passiveMeta ? { passiveMeta } : {}),
+		};
+	}
+
+	// Layer 2 local self-evolving cache (LCSC Part # / Manufacturer Part)
+	const cached = lookupPartCache([comp.lcscPart, comp.manufacturerPart, comp.name]);
+	if (cached) {
+		let vendorTarget: SessionVendorTarget | undefined;
+		if (cached.vendorSpice) {
+			vendorTarget = { litzId, binding: cached.vendorSpice };
+		}
+		else if (cached.fallback) {
+			const pinIds = comp.pins.map(p => p.name || p.number).filter(Boolean);
+			vendorTarget = {
+				litzId,
+				binding: createFallbackStubSpice(cached.fallback, pinIds, `STUB_${litzId}`),
+			};
+		}
+		return {
+			type: cached.litzType,
+			kind: cached.kind,
+			source: 'cache',
+			...(cached.attrs ? { attrs: { ...cached.attrs } } : {}),
+			...(cached.pinMap ? { pinMap: cached.pinMap } : {}),
+			...(vendorTarget ? { vendorTarget } : {}),
+		};
+	}
+
+	// Layer 1 LCSC Part # deterministic match
+	if (comp.lcscPart && LCSC_CATALOG[comp.lcscPart]) {
+		const hit = LCSC_CATALOG[comp.lcscPart];
+		return {
+			type: hit.type,
+			kind: hit.kind,
+			source: 'lcsc',
+			...(hit.attrs ? { attrs: { ...hit.attrs } } : {}),
 		};
 	}
 
 	const hay = `${comp.name} ${comp.manufacturerPart} ${comp.value} ${comp.designator}`.toUpperCase();
 
-	// MCUs & Development Boards
+	// Package-agnostic MCUs & Development Boards
 	if (hay.includes('ESP32-C3') || hay.includes('ESP32C3'))
-		return { type: 'board-esp32-c3-devkitm-1', kind: 'mcu' };
+		return { type: 'board-esp32-c3-devkitm-1', kind: 'mcu', source: 'rule' };
 	if (hay.includes('ESP32-C6') || hay.includes('ESP32C6'))
-		return { type: 'board-esp32-c6-devkitm-1', kind: 'mcu' };
+		return { type: 'board-esp32-c6-devkitm-1', kind: 'mcu', source: 'rule' };
+	if (hay.includes('ESP32-S3') || hay.includes('ESP32S3'))
+		return { type: 'board-esp32-s3-devkitc-1', kind: 'mcu', source: 'rule' };
+	if (hay.includes('ESP32-P4') || hay.includes('ESP32P4'))
+		return { type: 'board-esp32-p4', kind: 'mcu', source: 'rule' };
+	if (hay.includes('RP2350'))
+		return { type: 'board-raspberry-pi-pico-2', kind: 'mcu', source: 'rule' };
 	if (hay.includes('RP2040') || hay.includes('PICO'))
-		return { type: 'board-raspberry-pi-pico', kind: 'mcu' };
+		return { type: 'board-raspberry-pi-pico', kind: 'mcu', source: 'rule' };
 	if (hay.includes('CH32V003'))
-		return { type: 'board-ch32v003', kind: 'mcu' };
+		return { type: 'board-ch32v003', kind: 'mcu', source: 'rule' };
+	if (hay.includes('ATMEGA2560') || hay.includes('ARDUINO MEGA'))
+		return { type: 'board-arduino-mega', kind: 'mcu', source: 'rule' };
+	if (hay.includes('ATMEGA32U4') || hay.includes('LEONARDO'))
+		return { type: 'board-arduino-leonardo', kind: 'mcu', source: 'rule' };
 	if (hay.includes('ATMEGA328') || hay.includes('ARDUINO UNO'))
-		return { type: 'board-arduino-uno', kind: 'mcu' };
+		return { type: 'board-arduino-uno', kind: 'mcu', source: 'rule' };
 	if (hay.includes('ATTINY85'))
-		return { type: 'board-attiny85', kind: 'mcu' };
+		return { type: 'board-attiny85', kind: 'mcu', source: 'rule' };
 	if (hay.includes('STC89C52') || hay.includes('8051'))
-		return { type: 'board-stc89c52', kind: 'mcu' };
+		return { type: 'board-stc89c52', kind: 'mcu', source: 'rule' };
 	if (hay.includes('ESP32'))
-		return { type: 'board-esp32-c3-devkitm-1', kind: 'mcu' };
+		return { type: 'board-esp32-c3-devkitm-1', kind: 'mcu', source: 'rule' };
+
+	// Audio & Timing Chips (synced with Litz mainline)
+	if (hay.includes('SN76489'))
+		return { type: 'litz-sn76489', kind: 'analog', source: 'rule' };
+	if (hay.includes('YM2612'))
+		return { type: 'litz-ym2612', kind: 'analog', source: 'rule' };
+	if (hay.includes('AY-3-8910') || hay.includes('AY38910'))
+		return { type: 'litz-ay38910', kind: 'analog', source: 'rule' };
+	if (hay.includes('MOS6581') || hay.includes('6581'))
+		return { type: 'litz-sid6581', kind: 'analog', source: 'rule' };
+	if (hay.includes('PT2399'))
+		return { type: 'litz-pt2399', kind: 'analog', source: 'rule' };
+	if (hay.includes('NE555') || hay.includes('555'))
+		return { type: 'litz-ne555', kind: 'analog', source: 'rule' };
+	if (hay.includes('LM386'))
+		return { type: 'litz-lm386', kind: 'analog', source: 'rule' };
+
+	// Crystal Oscillators (2-pin vs 4-pin SMD)
+	if (/^(?:Y|X|XTAL)\d*/i.test(comp.designator) || hay.includes('CRYSTAL') || hay.includes('XTAL') || hay.includes('OSC')) {
+		const hz = parseCrystalFrequencyHz(comp.value || comp.name || comp.manufacturerPart);
+		return {
+			type: 'litz-crystal',
+			kind: 'analog',
+			source: 'rule',
+			attrs: { frequency: hz },
+		};
+	}
 
 	// Analog & Active semiconductors
-	if (hay.includes('NE555') || hay.includes('555'))
-		return { type: 'litz-ne555', kind: 'analog' };
-	if (hay.includes('LM386'))
-		return { type: 'litz-lm386', kind: 'analog' };
 	if (hay.includes('BATTERY') || hay.includes('18650') || hay.includes('LI-ION') || /^BT\d*|^BAT\d*/i.test(comp.designator)) {
 		const v = Number.parseFloat(comp.value);
-		return { type: 'litz-battery', kind: 'analog', attrs: { voltage: Number.isFinite(v) && v > 0 ? v : 3.7 } };
+		return { type: 'litz-battery', kind: 'analog', source: 'rule', attrs: { voltage: Number.isFinite(v) && v > 0 ? v : 3.7 } };
 	}
 	if (hay.includes('LM358') || hay.includes('TL072') || hay.includes('OPAMP') || hay.includes('OPA'))
-		return { type: 'litz-opamp', kind: 'analog' };
-	if (hay.includes('AMS1117') || hay.includes('7805') || hay.includes('LDO'))
-		return { type: 'litz-voltage-regulator', kind: 'analog' };
+		return { type: 'litz-opamp', kind: 'analog', source: 'rule' };
+	if (hay.includes('AMS1117') || hay.includes('7805') || hay.includes('ME6211') || hay.includes('XC6206') || hay.includes('LDO'))
+		return { type: 'litz-voltage-regulator', kind: 'analog', source: 'rule' };
 	if (hay.includes('MOSFET') || hay.includes('NMOS') || hay.includes('IRF') || hay.includes('2N7002'))
-		return { type: 'litz-nmos', kind: 'analog' };
+		return { type: 'litz-nmos', kind: 'analog', source: 'rule' };
 	if (hay.includes('PMOS') || hay.includes('AO3401'))
-		return { type: 'litz-pmos', kind: 'analog' };
+		return { type: 'litz-pmos', kind: 'analog', source: 'rule' };
 	if (hay.includes('NPN') || hay.includes('2N2222') || hay.includes('S8050') || hay.includes('BC547'))
-		return { type: 'litz-npn', kind: 'analog' };
+		return { type: 'litz-npn', kind: 'analog', source: 'rule' };
 	if (hay.includes('PNP') || hay.includes('S8550') || hay.includes('2N3906'))
-		return { type: 'litz-pnp', kind: 'analog' };
+		return { type: 'litz-pnp', kind: 'analog', source: 'rule' };
 
-	// Displays & I2C/SPI peripherals
+	// Displays & Peripherals
+	if (hay.includes('WS2812') || hay.includes('NEOPIXEL'))
+		return { type: 'litz-ws2812b', kind: 'io', source: 'rule' };
+	if (hay.includes('SH1106'))
+		return { type: 'litz-sh1106', kind: 'io', source: 'rule' };
 	if (hay.includes('SSD1306') || hay.includes('OLED'))
-		return { type: 'litz-ssd1306', kind: 'io' };
+		return { type: 'litz-ssd1306', kind: 'io', source: 'rule' };
+	if (hay.includes('ST7789'))
+		return { type: 'litz-st7789', kind: 'io', source: 'rule' };
+	if (hay.includes('ILI9341'))
+		return { type: 'litz-ili9341', kind: 'io', source: 'rule' };
 	if (hay.includes('74HC164'))
-		return { type: 'litz-74hc164', kind: 'io' };
+		return { type: 'litz-74hc164', kind: 'io', source: 'rule' };
 	if (hay.includes('74HC595'))
-		return { type: 'litz-74hc595', kind: 'io' };
+		return { type: 'litz-74hc595', kind: 'io', source: 'rule' };
 	if (hay.includes('BMP280'))
-		return { type: 'litz-bmp280', kind: 'io' };
+		return { type: 'litz-bmp280', kind: 'io', source: 'rule' };
 	if (hay.includes('MPU6050'))
-		return { type: 'litz-mpu6050', kind: 'io' };
+		return { type: 'litz-mpu6050', kind: 'io', source: 'rule' };
 	if (hay.includes('INA219'))
-		return { type: 'litz-ina219', kind: 'analog' };
+		return { type: 'litz-ina219', kind: 'analog', source: 'rule' };
 	if (hay.includes('DHT22'))
-		return { type: 'litz-dht22', kind: 'io' };
+		return { type: 'litz-dht22', kind: 'io', source: 'rule' };
 
-	// Discrete & Passives by designator or name
+	// Discrete & Passives
 	if (hay.includes('LED') || /^LED\d*/i.test(comp.designator)) {
 		const color = hay.includes('GREEN')
 			? 'green'
@@ -153,32 +385,77 @@ function classifyComponent(comp: EdaComponentInfo): {
 				: hay.includes('YELLOW')
 					? 'yellow'
 					: 'red';
-		return { type: 'litz-led', kind: 'io', attrs: { color } };
+		const vf = color === 'green' ? 2.2 : color === 'blue' ? 3.1 : color === 'yellow' ? 2.0 : 1.8;
+		return { type: 'litz-led', kind: 'io', source: 'rule', attrs: { color, vf } };
 	}
 	if (hay.includes('POT') || /^RV\d*/i.test(comp.designator))
-		return { type: 'litz-potentiometer', kind: 'analog', attrs: { value: '10000' } };
+		return { type: 'litz-potentiometer', kind: 'analog', source: 'rule', attrs: { value: '10000' } };
 	if (hay.includes('SW') || hay.includes('BUTTON') || hay.includes('KEY') || /^SW\d*|^K\d*/i.test(comp.designator))
-		return { type: 'litz-pushbutton', kind: 'io', attrs: { color: 'blue' } };
-	if (/^R\d+/i.test(comp.designator) || hay.includes('RES'))
-		return { type: 'litz-resistor', kind: 'passive', attrs: { value: parseResistance(comp.value || comp.name) } };
-	if (/^C\d+/i.test(comp.designator) || hay.includes('CAP'))
-		return { type: 'litz-capacitor', kind: 'analog', attrs: { value: parseCapacitance(comp.value || comp.name) } };
+		return { type: 'litz-pushbutton', kind: 'io', source: 'rule', attrs: { color: 'blue' } };
+	if (/^R\d+/i.test(comp.designator) || hay.includes('RES')) {
+		const parsed = parseResistance(comp.value || comp.name);
+		return {
+			type: 'litz-resistor',
+			kind: 'passive',
+			source: 'rule',
+			attrs: { value: parsed.text },
+			passiveMeta: extractPassiveMeta(comp, parsed.ohms),
+		};
+	}
+	if (/^C\d+/i.test(comp.designator) || hay.includes('CAP')) {
+		const parsed = parseCapacitance(comp.value || comp.name);
+		return {
+			type: 'litz-capacitor',
+			kind: 'analog',
+			source: 'rule',
+			attrs: { value: parsed.text },
+			passiveMeta: extractPassiveMeta(comp, parsed.farads),
+		};
+	}
 	if (/^L\d+/i.test(comp.designator) || hay.includes('IND'))
-		return { type: 'litz-inductor', kind: 'analog', attrs: { value: '100u' } };
+		return { type: 'litz-inductor', kind: 'analog', source: 'rule', attrs: { value: '100u' } };
 	if (/^D\d+/i.test(comp.designator) || hay.includes('DIODE') || hay.includes('1N4148') || hay.includes('1N5819'))
-		return { type: 'litz-diode', kind: 'analog' };
+		return { type: 'litz-diode', kind: 'analog', source: 'rule' };
 
 	return null;
 }
 
-function normalizeLitzPin(type: string, pinNumber: string, pinName: string): string {
+const CRYSTAL_CASE_PIN_RE = /^(?:GND|CASE|SHIELD|NC|PAD|MOUNT)$/i;
+
+/**
+ * Normalize EasyEDA Pro pin names/numbers to Litz pin names.
+ * Returns `null` when a pin should be stripped (e.g., GND/CASE pins on 4-pin SMD crystals).
+ */
+export function normalizeLitzPin(
+	type: string,
+	pinNumber: string,
+	pinName: string,
+	customPinMap?: Record<string, string>,
+): string | null {
 	const nameUpper = pinName.trim().toUpperCase();
 	const numTrim = pinNumber.trim();
 
+	if (customPinMap) {
+		if (customPinMap[numTrim])
+			return customPinMap[numTrim];
+		if (customPinMap[pinName.trim()])
+			return customPinMap[pinName.trim()];
+	}
+
+	if (type === 'litz-crystal') {
+		if (CRYSTAL_CASE_PIN_RE.test(nameUpper))
+			return null;
+		if (nameUpper === 'X1' || nameUpper === 'OSC1' || nameUpper === 'XI' || nameUpper === 'IN' || numTrim === '1')
+			return '1';
+		if (nameUpper === 'X2' || nameUpper === 'OSC2' || nameUpper === 'XO' || nameUpper === 'OUT' || numTrim === '3' || numTrim === '2')
+			return '2';
+		return null;
+	}
+
 	if (type.startsWith('board-')) {
-		if (nameUpper === 'GND' || nameUpper === 'VSS')
+		if (nameUpper === 'GND' || nameUpper === 'VSS' || nameUpper === 'EP' || nameUpper === 'EPAD')
 			return 'GND';
-		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3')
+		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3' || nameUpper === 'VDD3V3')
 			return '3V3';
 		if (nameUpper === '5V' || nameUpper === 'VBUS' || nameUpper === 'VIN')
 			return '5V';
@@ -189,9 +466,9 @@ function normalizeLitzPin(type: string, pinNumber: string, pinName: string): str
 			return nameUpper;
 		if (/^D\d+$/.test(nameUpper) || /^A\d+$/.test(nameUpper))
 			return nameUpper;
-		if (nameUpper === 'TX' || nameUpper === 'TXD')
+		if (nameUpper === 'TX' || nameUpper === 'TXD' || nameUpper === 'U0TXD')
 			return 'TX';
-		if (nameUpper === 'RX' || nameUpper === 'RXD')
+		if (nameUpper === 'RX' || nameUpper === 'RXD' || nameUpper === 'U0RXD')
 			return 'RX';
 		return pinName.trim() || numTrim;
 	}
@@ -209,7 +486,7 @@ function normalizeLitzPin(type: string, pinNumber: string, pinName: string): str
 		};
 		if (map[numTrim])
 			return map[numTrim];
-		return pinName.trim().toUpperCase() || numTrim;
+		return nameUpper || numTrim;
 	}
 
 	if (type === 'litz-lm386') {
@@ -225,7 +502,7 @@ function normalizeLitzPin(type: string, pinNumber: string, pinName: string): str
 		};
 		if (map[numTrim])
 			return map[numTrim];
-		return pinName.trim().toUpperCase() || numTrim;
+		return nameUpper || numTrim;
 	}
 
 	if (type === 'litz-battery') {
@@ -264,34 +541,41 @@ export function mapSchematicToLitz(snapshot: EdaSchematicSnapshot): LitzMappingR
 	const unmapped: UnmappedComponentSummary[] = [];
 	const boardIds: string[] = [];
 	const defaultProbes: Array<{ name: string; point: string }> = [];
+	const vendorTargets: SessionVendorTarget[] = [];
 	let analogRecommended = false;
 
-	// Track net -> list of "partId:pin"
 	const netEndpoints = new Map<string, string[]>();
 	const usedIds = new Set<string>();
 
 	let col = 0;
 	for (const comp of snapshot.components) {
-		const cls = classifyComponent(comp);
+		let litzId = comp.designator.replace(/[^\w-]/g, '_');
+		if (!litzId || usedIds.has(litzId)) {
+			litzId = `${litzId || 'part'}_${parts.length + 1}`;
+		}
+
+		const cls = classifyComponent(comp, litzId);
 		if (!cls) {
 			unmapped.push({
 				primitiveId: comp.primitiveId,
 				designator: comp.designator,
 				name: comp.name || comp.manufacturerPart || 'Unknown',
+				lcscPart: comp.lcscPart ?? '',
+				manufacturerPart: comp.manufacturerPart,
+				footprint: comp.footprint ?? '',
+				value: comp.value,
+				pins: comp.pins.map(p => ({ number: p.number, name: p.name, net: p.net })),
 			});
 			continue;
 		}
 
-		let litzId = comp.designator.replace(/[^\w-]/g, '_');
-		if (!litzId || usedIds.has(litzId)) {
-			litzId = `${litzId || 'part'}_${parts.length + 1}`;
-		}
 		usedIds.add(litzId);
-
 		if (cls.kind === 'mcu')
 			boardIds.push(litzId);
 		if (cls.kind === 'analog')
 			analogRecommended = true;
+		if (cls.vendorTarget)
+			vendorTargets.push(cls.vendorTarget);
 
 		parts.push({
 			type: cls.type,
@@ -306,15 +590,23 @@ export function mapSchematicToLitz(snapshot: EdaSchematicSnapshot): LitzMappingR
 			primitiveId: comp.primitiveId,
 			designator: comp.designator,
 			edaName: comp.name || comp.manufacturerPart || cls.type,
+			...(comp.lcscPart ? { lcscPart: comp.lcscPart } : {}),
+			...(comp.footprint ? { footprint: comp.footprint } : {}),
 			litzId,
 			litzType: cls.type,
 			kind: cls.kind,
+			source: cls.source,
+			...(cls.passiveMeta ? { passiveMeta: cls.passiveMeta } : {}),
+			...(typeof comp.x === 'number' ? { x: comp.x } : {}),
+			...(typeof comp.y === 'number' ? { y: comp.y } : {}),
 		});
 
 		for (const pin of comp.pins) {
 			if (!pin.net)
 				continue;
-			const litzPin = normalizeLitzPin(cls.type, pin.number, pin.name);
+			const litzPin = normalizeLitzPin(cls.type, pin.number, pin.name, cls.pinMap);
+			if (!litzPin)
+				continue;
 			const endpoint = `${litzId}:${litzPin}`;
 			const list = netEndpoints.get(pin.net) ?? [];
 			if (!list.includes(endpoint))
@@ -331,7 +623,9 @@ export function mapSchematicToLitz(snapshot: EdaSchematicSnapshot): LitzMappingR
 	}
 
 	const connections: LitzConnection[] = [];
+	const netEndpointsObj: Record<string, string[]> = {};
 	for (const [netName, endpoints] of netEndpoints.entries()) {
+		netEndpointsObj[netName] = [...endpoints];
 		if (endpoints.length < 2)
 			continue;
 		const color = isGroundNet(netName) ? 'black' : 'green';
@@ -360,5 +654,24 @@ export function mapSchematicToLitz(snapshot: EdaSchematicSnapshot): LitzMappingR
 		boardIds,
 		defaultProbes,
 		analogRecommended,
+		vendorTargets,
+		netEndpoints: netEndpointsObj,
+	};
+}
+
+export function buildUnmappedInspectionPayload(
+	snapshot: EdaSchematicSnapshot,
+	mapping: LitzMappingResult,
+): {
+	totalComponents: number;
+	mappedCount: number;
+	unmappedCount: number;
+	unmapped: UnmappedComponentSummary[];
+} {
+	return {
+		totalComponents: snapshot.components.length,
+		mappedCount: mapping.mapped.length,
+		unmappedCount: mapping.unmapped.length,
+		unmapped: mapping.unmapped,
 	};
 }

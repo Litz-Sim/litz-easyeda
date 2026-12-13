@@ -3,16 +3,19 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<title>Litz 仿真监控</title>
+	<title>Litz Studio · EasyEDA Pro</title>
 	<style>
 		:root {
-			--bg: #141614;
-			--panel: #1b1e1b;
-			--line: #2a2e29;
-			--ink: #e4e8e1;
+			--bg: #131514;
+			--panel: #1a1d1b;
+			--panel-2: #202421;
+			--line: #2b302c;
+			--ink: #e6eae4;
 			--muted: #8b9487;
 			--accent: #35d06e;
+			--warn: #fbbf24;
 			--red: #e05248;
+			--blue: #60a5fa;
 		}
 		* { box-sizing: border-box; }
 		body {
@@ -24,29 +27,165 @@
 			display: flex;
 			flex-direction: column;
 			font-size: 12px;
+			overflow: hidden;
 		}
-		header {
+
+		/* 顶部菜单栏 (Title + Menu Bar) */
+		.menubar {
+			display: flex;
+			align-items: center;
+			gap: 2px;
+			padding: 0 10px;
+			height: 30px;
+			background: #141715;
+			border-bottom: 1px solid var(--line);
+			user-select: none;
+			position: relative;
+			z-index: 50;
+		}
+		.brand-title {
+			font-weight: 700;
+			font-size: 12px;
+			color: var(--accent);
+			letter-spacing: 0.3px;
+			margin-right: 10px;
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+		}
+		.menu-item {
+			position: relative;
+		}
+		.menu-trigger {
+			border: none;
+			background: transparent;
+			color: var(--ink);
+			padding: 4px 8px;
+			font-size: 11.5px;
+			border-radius: 3px;
+			cursor: pointer;
+		}
+		.menu-trigger:hover, .menu-item.open .menu-trigger {
+			background: #252a26;
+		}
+		.menu-dropdown {
+			display: none;
+			position: absolute;
+			top: 100%;
+			left: 0;
+			min-width: 220px;
+			background: #1c201d;
+			border: 1px solid #343b35;
+			border-radius: 4px;
+			padding: 4px 0;
+			box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+			z-index: 100;
+		}
+		.menu-item.open .menu-dropdown {
+			display: block;
+		}
+		.menu-action {
+			width: 100%;
+			border: none;
+			background: transparent;
+			color: var(--ink);
+			padding: 6px 12px;
+			font-size: 11.5px;
+			text-align: left;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			border-radius: 0;
+			cursor: pointer;
+		}
+		.menu-action:hover {
+			background: #248a4b;
+			color: #fff;
+		}
+		.menu-sep {
+			height: 1px;
+			background: var(--line);
+			margin: 4px 0;
+		}
+		.menubar-right {
+			margin-left: auto;
+			display: inline-flex;
+			align-items: center;
+			gap: 8px;
+		}
+		.cli-pill {
+			font-family: ui-monospace, monospace;
+			font-size: 10.5px;
+			padding: 2px 7px;
+			border-radius: 999px;
+			border: 1px solid var(--line);
+			color: var(--muted);
+			cursor: pointer;
+		}
+		.cli-pill.connected {
+			border-color: var(--accent);
+			color: var(--accent);
+			background: rgba(53, 208, 110, 0.08);
+		}
+		.status {
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 11px;
+			color: var(--muted);
+		}
+		.status.error { color: var(--red); }
+
+		/* 第二层：精简运行控制工具栏 */
+		.toolbar {
 			display: flex;
 			flex-wrap: wrap;
 			align-items: center;
 			gap: 6px;
-			padding: 7px 10px;
+			padding: 5px 10px;
 			background: var(--panel);
 			border-bottom: 1px solid var(--line);
 		}
-		button, label.btn {
+		.tool-sep {
+			width: 1px;
+			height: 16px;
+			background: var(--line);
+			margin: 0 2px;
+		}
+		.toolbar-right {
+			margin-left: auto;
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+		}
+		.fw-chip {
+			font-family: ui-monospace, monospace;
+			font-size: 10.5px;
+			color: var(--muted);
+			padding: 2px 6px;
+			background: #141715;
+			border: 1px solid var(--line);
+			border-radius: 3px;
+			max-width: 180px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			cursor: pointer;
+		}
+		.fw-chip:hover { color: var(--ink); border-color: #3d453f; }
+
+		button, label.btn, select {
 			appearance: none;
 			border: 1px solid var(--line);
-			background: #222622;
+			background: var(--panel-2);
 			color: var(--ink);
-			padding: 4px 9px;
-			font-size: 11.5px;
+			padding: 4px 8px;
+			font-size: 11px;
 			cursor: pointer;
 			display: inline-flex;
 			align-items: center;
-			gap: 5px;
+			gap: 4px;
+			border-radius: 3px;
 		}
-		button:hover, label.btn:hover { background: #2c312c; }
+		button:hover, label.btn:hover, select:hover { background: #2a2f2b; }
 		button.primary {
 			background: #248a4b;
 			color: #fff;
@@ -56,20 +195,34 @@
 			background: var(--red);
 			border-color: var(--red);
 		}
-		.status {
-			margin-left: auto;
-			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		button.active {
+			border-color: var(--accent);
+			color: var(--accent);
+		}
+		button.danger {
+			border-color: rgba(224, 82, 72, 0.45);
+			color: #f08a82;
+		}
+		button.danger:hover {
+			background: rgba(224, 82, 72, 0.16);
+		}
+		.chk {
+			display: inline-flex;
+			align-items: center;
+			gap: 3px;
 			font-size: 11px;
 			color: var(--muted);
+			cursor: pointer;
+			padding: 0 3px;
 		}
-		.status.error { color: var(--red); }
+
 		.io-bar {
 			display: flex;
 			flex-wrap: wrap;
 			align-items: center;
 			gap: 10px;
 			padding: 5px 10px;
-			background: #171a17;
+			background: #171a18;
 			border-bottom: 1px solid var(--line);
 			font-size: 11px;
 		}
@@ -88,16 +241,25 @@
 			border: 1px solid rgba(255,255,255,0.15);
 		}
 		.led-dot.on {
-			background: #35d06e;
+			background: var(--accent);
 			box-shadow: 0 0 8px rgba(53, 208, 110, 0.75);
 		}
+		canvas#display-canvas {
+			border: 1px solid var(--line);
+			background: #000;
+			image-rendering: pixelated;
+			max-height: 64px;
+			display: none;
+		}
+		canvas#display-canvas.visible { display: block; }
+
 		.scope-wrap {
 			flex: 1;
-			min-height: 200px;
-			padding: 8px 10px;
+			min-height: 155px;
+			padding: 6px 10px;
 			display: flex;
 			flex-direction: column;
-			gap: 6px;
+			gap: 5px;
 		}
 		.scope-head {
 			display: flex;
@@ -106,158 +268,884 @@
 			gap: 8px;
 			flex-wrap: wrap;
 		}
+		.scope-title {
+			font-weight: 600;
+			font-size: 11.5px;
+			color: var(--accent);
+			letter-spacing: 0.2px;
+			display: inline-flex;
+			align-items: center;
+			gap: 5px;
+		}
 		.probe-bar {
 			display: flex;
 			align-items: center;
-			gap: 6px;
+			gap: 5px;
 			flex-wrap: wrap;
 		}
 		.probe-pill {
 			font-family: ui-monospace, monospace;
 			font-size: 10.5px;
-			padding: 2px 6px;
-			background: #222622;
+			padding: 2px 5px 2px 6px;
+			background: var(--panel-2);
 			border: 1px solid var(--line);
 			color: var(--ink);
+			border-radius: 3px;
+			display: inline-flex;
+			align-items: center;
+			gap: 5px;
+		}
+		.probe-remove {
+			border: none;
+			background: transparent;
+			color: var(--muted);
+			padding: 0 2px;
+			font-size: 12px;
+			line-height: 1;
+			cursor: pointer;
+		}
+		.probe-remove:hover {
+			color: var(--red);
+			background: transparent;
+		}
+		.cursor-readout {
+			font-family: ui-monospace, monospace;
+			font-size: 10.5px;
+			color: var(--blue);
 		}
 		.probe-form {
 			display: inline-flex;
+			align-items: center;
 			gap: 4px;
+			flex-wrap: wrap;
 		}
-		.probe-form input {
-			width: 145px;
-			background: #101210;
+		input[type="text"], input[type="password"], textarea {
+			background: #0f1110;
 			color: var(--ink);
 			border: 1px solid var(--line);
-			padding: 3px 6px;
+			padding: 4px 6px;
 			font-size: 11px;
 			font-family: ui-monospace, monospace;
 			outline: none;
+			border-radius: 3px;
+		}
+		input[type="text"]:focus, textarea:focus {
+			border-color: var(--accent);
 		}
 		canvas#scope {
 			width: 100%;
-			flex: 1;
-			min-height: 160px;
-			background: #101210;
-			border: 1px solid var(--line);
+			height: 100%;
+			background: #0f1110;
 			display: block;
+			cursor: crosshair;
 		}
-		.serial-wrap {
-			height: 175px;
+		.scope-viewport {
+			position: relative;
+			flex: 1;
+			min-height: 140px;
+			overflow-x: auto;
+			overflow-y: hidden;
+			background: #0f1110;
+			border: 1px solid var(--line);
+		}
+		.scope-sticky {
+			position: sticky;
+			left: 0;
+			top: 0;
+			width: 100%;
+			height: 100%;
+		}
+		.scope-controls {
+			display: inline-flex;
+			align-items: center;
+			gap: 4px;
+			flex-wrap: wrap;
+		}
+		.scope-span-label {
+			font-family: ui-monospace, monospace;
+			font-size: 10.5px;
+			color: var(--muted);
+			min-width: 58px;
+			text-align: center;
+		}
+		.screen-stage {
+			flex: 1;
+			overflow: auto;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			background: #090b0a;
+			padding: 10px;
+		}
+		canvas#screen-canvas {
+			background: #000;
+			border: 1px solid #2f3631;
+			image-rendering: pixelated;
+			touch-action: none;
+			cursor: crosshair;
+			box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+		}
+		canvas#bode-canvas {
+			width: 100%;
+			height: 170px;
+			background: #0f1110;
+			border: 1px solid var(--line);
+			display: none;
+		}
+		canvas#bode-canvas.visible { display: block; }
+
+		.tabs-bar {
+			display: flex;
+			align-items: center;
+			gap: 2px;
+			padding: 0 10px;
+			background: var(--panel);
 			border-top: 1px solid var(--line);
-			background: #111311;
+			border-bottom: 1px solid var(--line);
+			overflow-x: auto;
+		}
+		.tab-btn {
+			border: none;
+			border-bottom: 2px solid transparent;
+			background: transparent;
+			padding: 6px 9px;
+			color: var(--muted);
+			border-radius: 0;
+			font-size: 11px;
+			white-space: nowrap;
+		}
+		.tab-btn.active {
+			color: var(--ink);
+			border-bottom-color: var(--accent);
+		}
+		.tab-badge {
+			font-family: ui-monospace, monospace;
+			font-size: 10px;
+			padding: 0 4px;
+			border-radius: 999px;
+			background: #2b302c;
+		}
+		.tab-badge.warn { background: rgba(251, 191, 36, 0.2); color: var(--warn); }
+		.tab-badge.err { background: rgba(224, 82, 72, 0.25); color: var(--red); }
+
+		.bottom-pane {
+			height: 275px;
+			background: #111312;
 			display: flex;
 			flex-direction: column;
+			overflow: hidden;
 		}
-		.serial-head {
+		.boards-workspace {
+			display: grid;
+			grid-template-columns: 340px 1fr;
+			flex: 1;
+			overflow: hidden;
+		}
+		.boards-sidebar {
+			border-right: 1px solid var(--line);
+			overflow-y: auto;
+			padding: 6px 8px;
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+		}
+		.runtime-seg {
+			display: inline-flex;
+			gap: 3px;
+			flex-wrap: wrap;
+		}
+		.runtime-btn {
+			padding: 2px 7px;
+			font-size: 10.5px;
+		}
+		.runtime-btn.active {
+			border-color: var(--accent);
+			color: var(--accent);
+			background: rgba(53, 208, 110, 0.1);
+		}
+		.file-list {
+			display: flex;
+			flex-direction: column;
+			gap: 3px;
+			margin-top: 2px;
+		}
+		.file-row {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			padding: 4px 10px;
+			gap: 6px;
+			padding: 3px 6px;
+			border: 1px solid var(--line);
+			border-radius: 3px;
+			background: #141715;
+			cursor: pointer;
+			font-family: ui-monospace, monospace;
+			font-size: 11px;
+		}
+		.file-row:hover { border-color: #3d453f; }
+		.file-row.active {
+			border-color: var(--accent);
+			background: rgba(53, 208, 110, 0.08);
+		}
+		.file-badge {
+			font-size: 9.5px;
+			padding: 0 4px;
+			border-radius: 3px;
+			background: #252b27;
+			color: var(--accent);
+		}
+		.code-pane {
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+			background: #0f1110;
+		}
+		.code-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			padding: 4px 8px;
+			background: var(--panel);
 			border-bottom: 1px solid var(--line);
+		}
+		.code-meta {
+			font-family: ui-monospace, monospace;
 			font-size: 11px;
 			color: var(--muted);
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 		}
-		pre#serial {
+		.code-meta.dirty { color: var(--warn); }
+		#code-editor {
+			flex: 1;
+			width: 100%;
+			border: none;
+			border-radius: 0;
+			resize: none;
+			padding: 8px 10px;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 11.5px;
+			line-height: 1.5;
+			background: #0f1110;
+			color: #e6eae4;
+			tab-size: 4;
+		}
+		.tab-panel {
+			display: none;
+			flex: 1;
+			flex-direction: column;
+			overflow: hidden;
+		}
+		.tab-panel.active { display: flex; }
+		.serial-subtabs {
+			display: none;
+			align-items: center;
+			gap: 4px;
+			padding: 4px 8px;
+			background: #161917;
+			border-bottom: 1px solid var(--line);
+			overflow-x: auto;
+		}
+		.serial-subtabs.visible { display: flex; }
+		.serial-subtab {
+			border: 1px solid var(--line);
+			background: var(--panel-2);
+			color: var(--muted);
+			padding: 2px 8px;
+			font-size: 10.5px;
+			font-family: ui-monospace, monospace;
+			border-radius: 3px;
+			white-space: nowrap;
+		}
+		.serial-subtab.active {
+			border-color: var(--accent);
+			color: var(--accent);
+			background: rgba(53, 208, 110, 0.1);
+		}
+		.serial-subtab.unread::after {
+			content: '●';
+			color: var(--warn);
+			font-size: 8px;
+			margin-left: 4px;
+		}
+
+		pre.term {
 			flex: 1;
 			margin: 0;
 			padding: 6px 10px;
 			overflow-y: auto;
 			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-			font-size: 11.5px;
+			font-size: 11px;
 			line-height: 1.45;
 			white-space: pre-wrap;
 			color: #d7e3d4;
 		}
-		.serial-tx {
+		.tx-row {
 			display: flex;
+			gap: 4px;
+			padding: 4px 8px;
 			border-top: 1px solid var(--line);
+			background: var(--panel);
+			align-items: center;
+			flex-wrap: wrap;
 		}
-		.serial-tx input {
+		.tx-row input { flex: 1; min-width: 100px; }
+
+		.scroll-area {
 			flex: 1;
-			background: transparent;
-			border: none;
-			color: #fff;
-			padding: 5px 10px;
-			font-family: ui-monospace, monospace;
-			font-size: 11.5px;
-			outline: none;
-		}
-		.serial-tx button {
-			background: #222622;
-			color: #fff;
-			border: none;
-			border-left: 1px solid var(--line);
-		}
-		.log-wrap {
-			max-height: 130px;
-			border-top: 1px solid var(--line);
-			background: #0d0f0d;
+			overflow-y: auto;
+			padding: 6px 10px;
 			display: flex;
 			flex-direction: column;
+			gap: 6px;
 		}
-		.log-wrap.hidden { display: none; }
-		pre#boot-log {
-			flex: 1;
-			margin: 0;
-			padding: 6px 10px;
-			overflow-y: auto;
-			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		.card {
+			border: 1px solid var(--line);
+			background: var(--panel);
+			padding: 6px 8px;
+			border-radius: 3px;
+			display: flex;
+			flex-direction: column;
+			gap: 5px;
+		}
+		.card.error { border-left: 3px solid var(--red); }
+		.card.warn { border-left: 3px solid var(--warn); }
+		.card-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			font-weight: 600;
+			flex-wrap: wrap;
+		}
+		.card-detail { color: var(--muted); font-size: 11px; }
+		table.mini {
+			width: 100%;
+			border-collapse: collapse;
+			font-family: ui-monospace, monospace;
 			font-size: 11px;
-			line-height: 1.4;
-			white-space: pre-wrap;
-			color: #9ed9b0;
+		}
+		table.mini th, table.mini td {
+			text-align: left;
+			padding: 3px 6px;
+			border-bottom: 1px solid var(--line);
+		}
+		table.mini th { color: var(--muted); font-weight: 500; }
+		.split-cols {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 8px;
+			flex: 1;
+			overflow: hidden;
+			padding: 6px 10px;
+		}
+		.split-col {
+			display: flex;
+			flex-direction: column;
+			border: 1px solid var(--line);
+			background: #0f1110;
+			overflow: hidden;
+		}
+		canvas#serial-plot {
+			width: 100%;
+			height: 100%;
+			display: none;
+			background: #0f1110;
+		}
+
+		/* Litz Custom Part 管理弹窗 */
+		.modal-backdrop {
+			display: none;
+			position: fixed;
+			inset: 0;
+			background: rgba(0, 0, 0, 0.68);
+			z-index: 1000;
+			align-items: center;
+			justify-content: center;
+			padding: 18px;
+		}
+		.modal-backdrop.open {
+			display: flex;
+		}
+		.modal-dialog {
+			width: min(820px, 100%);
+			height: min(540px, 100%);
+			background: #171a18;
+			border: 1px solid #353d37;
+			border-radius: 6px;
+			box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+		}
+		.modal-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 8px 12px;
+			background: var(--panel);
+			border-bottom: 1px solid var(--line);
+			gap: 8px;
+		}
+		.modal-title {
+			font-size: 12.5px;
+			font-weight: 600;
+			color: var(--accent);
+		}
+		.modal-body {
+			flex: 1;
+			display: grid;
+			grid-template-columns: 275px 1fr;
+			overflow: hidden;
+		}
+		.modal-sidebar {
+			border-right: 1px solid var(--line);
+			background: #131614;
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+		}
+		.modal-sidebar-top {
+			padding: 8px;
+			border-bottom: 1px solid var(--line);
+			display: flex;
+			gap: 4px;
+		}
+		.modal-sidebar-top input { flex: 1; min-width: 0; }
+		.cp-list {
+			flex: 1;
+			overflow-y: auto;
+			padding: 6px;
+			display: flex;
+			flex-direction: column;
+			gap: 5px;
+		}
+		.cp-item {
+			border: 1px solid var(--line);
+			background: var(--panel);
+			border-radius: 4px;
+			padding: 6px 8px;
+			display: flex;
+			flex-direction: column;
+			gap: 3px;
+			cursor: pointer;
+		}
+		.cp-item:hover { border-color: #424c44; }
+		.cp-item.active { border-color: var(--accent); background: rgba(53, 208, 110, 0.06); }
+		.cp-item-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 6px;
+			font-family: ui-monospace, monospace;
+			font-size: 11px;
+			font-weight: 600;
+		}
+		.cp-item-meta {
+			font-size: 10.5px;
+			color: var(--muted);
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 6px;
+		}
+		.modal-form-pane {
+			padding: 12px 14px;
+			overflow-y: auto;
+			display: flex;
+			flex-direction: column;
+			gap: 9px;
+		}
+		.form-grid {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 8px;
+		}
+		.field {
+			display: flex;
+			flex-direction: column;
+			gap: 3px;
+		}
+		.field label {
+			font-size: 11px;
+			color: var(--muted);
+		}
+		.field input, .field select, .field textarea {
+			width: 100%;
+		}
+		.modal-foot {
+			display: flex;
+			align-items: center;
+			justify-content: flex-end;
+			gap: 6px;
+			padding-top: 4px;
+			margin-top: auto;
 		}
 	</style>
 </head>
 <body>
-	<header>
+	<!-- 1. 顶部菜单栏 -->
+	<nav class="menubar">
+		<span class="brand-title">Litz Studio</span>
+
+		<div class="menu-item">
+			<button type="button" class="menu-trigger">文件</button>
+			<div class="menu-dropdown">
+				<button type="button" class="menu-action" data-menu-action="sync-schematic">同步当前原理图</button>
+				<button type="button" class="menu-action" data-menu-action="tab-boards">多板与代码管理…</button>
+				<div class="menu-sep"></div>
+				<button type="button" class="menu-action" data-menu-action="export-proj">导出 Litz 工程 (diagram + toml)</button>
+				<button type="button" class="menu-action" data-menu-action="export-csv">导出示波器波形 CSV</button>
+				<button type="button" class="menu-action" data-menu-action="export-vcd">导出逻辑分析 VCD</button>
+				<button type="button" class="menu-action" data-menu-action="export-wav">导出音频 WAV</button>
+			</div>
+		</div>
+
+		<div class="menu-item">
+			<button type="button" class="menu-trigger">仿真</button>
+			<div class="menu-dropdown">
+				<button type="button" class="menu-action" data-menu-action="toggle-run">运行 / 暂停</button>
+				<button type="button" class="menu-action" data-menu-action="step-tick">单步调度 Tick</button>
+				<button type="button" class="menu-action" data-menu-action="step-1ms">推进 +1ms</button>
+				<button type="button" class="menu-action" data-menu-action="reset">复位会话</button>
+				<div class="menu-sep"></div>
+				<button type="button" class="menu-action" data-menu-action="toggle-parasitics">切换 PCB RLC 寄生注入</button>
+				<button type="button" class="menu-action" data-menu-action="toggle-audio">切换音频采集</button>
+			</div>
+		</div>
+
+		<div class="menu-item">
+			<button type="button" class="menu-trigger">工具</button>
+			<div class="menu-dropdown">
+				<button type="button" class="menu-action" data-menu-action="open-custom-parts">Litz Custom Part 管理…</button>
+				<button type="button" class="menu-action" data-menu-action="run-health">运行健康检查与画布高亮</button>
+				<button type="button" class="menu-action" data-menu-action="view-spice-deck">查看 SPICE 网表</button>
+				<div class="menu-sep"></div>
+				<button type="button" class="menu-action" data-menu-action="open-cli">连接 CLI Bridge…</button>
+			</div>
+		</div>
+
+		<div class="menu-item">
+			<button type="button" class="menu-trigger">视图</button>
+			<div class="menu-dropdown">
+				<button type="button" class="menu-action" data-menu-action="tab-serial">UART / 绘图</button>
+				<button type="button" class="menu-action" data-menu-action="tab-boards">多板与代码</button>
+				<button type="button" class="menu-action" data-menu-action="tab-screen">屏幕 / 触摸</button>
+				<button type="button" class="menu-action" data-menu-action="tab-decode">总线解码</button>
+				<button type="button" class="menu-action" data-menu-action="tab-debug">调试</button>
+				<button type="button" class="menu-action" data-menu-action="tab-health">健康诊断 / SPICE</button>
+				<button type="button" class="menu-action" data-menu-action="tab-mapper">器件映射</button>
+				<button type="button" class="menu-action" data-menu-action="tab-cli">CLI / 日志</button>
+			</div>
+		</div>
+
+		<div class="menubar-right">
+			<span id="cli-pill" class="cli-pill" title="点击切换到 CLI Bridge 配置">● 离线</span>
+			<span id="status" class="status">初始化中…</span>
+		</div>
+	</nav>
+
+	<!-- 2. 精简运行控制工具栏 -->
+	<div class="toolbar">
 		<button id="run" type="button" class="primary">运行</button>
+		<button id="step-tick" type="button" title="执行 1 个调度 Tick">步进</button>
+		<button id="step-1ms" type="button" title="精确推进 1ms">+1ms</button>
 		<button id="reset" type="button">复位</button>
-		<label class="btn" title="也可在立创顶部菜单「Litz -> 导入固件」选择">
-			<span id="fw-label">固件 (.bin/.elf)</span>
-			<input id="firmware" type="file" accept=".bin,.elf,.uf2" hidden />
-		</label>
-		<label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;color:var(--muted);">
-			<input id="analog" type="checkbox" checked />
-			<span>MNA</span>
-		</label>
-		<button id="vcd" type="button">导出 VCD</button>
-		<button id="toggle-log" type="button">日志</button>
-		<span id="status" class="status">初始化中…</span>
-	</header>
+		<select id="speed" title="仿真倍速">
+			<option value="0.01">0.01x</option>
+			<option value="0.1">0.1x</option>
+			<option value="1" selected>1x</option>
+			<option value="5">5x</option>
+			<option value="100">Max</option>
+		</select>
+		<span class="tool-sep"></span>
+		<label class="chk" title="从 PCB 只读提取走线几何并注入集中 RLC 寄生"><input id="parasitics" type="checkbox" />PCB寄生</label>
+		<button id="audio-btn" type="button">音频</button>
 
-	<div id="io-bar" class="io-bar"></div>
-
-	<main class="scope-wrap">
-		<div class="scope-head">
-			<div id="probe-bar" class="probe-bar"></div>
-			<form id="probe-form" class="probe-form">
-				<input id="probe-point" type="text" placeholder="加探针如 U1:GPIO8" />
-				<button type="submit">+</button>
-			</form>
+		<div class="toolbar-right">
+			<span id="solver-pill" class="fw-chip" style="cursor:default;" title="根据电路规模与器件类型自动选择求解器">自动: SPICE/MNA</span>
+			<button id="btn-boards-shortcut" type="button" class="fw-chip" title="打开多板固件与 board id 管理">板卡: 0</button>
+			<button id="btn-open-custom-parts" type="button" title="打开 Litz Custom Part 管理弹窗">Custom Part (0)</button>
 		</div>
-		<canvas id="scope"></canvas>
-	</main>
-
-	<div class="serial-wrap">
-		<div class="serial-head">
-			<span>UART 串口 · <span id="scope-meta" style="font-family:ui-monospace,monospace;">0 ms</span></span>
-			<button id="clear-serial" type="button" style="padding:2px 6px;font-size:10px;">清空</button>
-		</div>
-		<pre id="serial"></pre>
-		<form id="serial-form" class="serial-tx">
-			<input id="serial-input" type="text" placeholder="向 MCU UART0 发送字符…" />
-			<button type="submit">发送</button>
-		</form>
 	</div>
 
-	<div id="log-wrap" class="log-wrap">
-		<div class="serial-head">
-			<span>诊断日志</span>
-			<button id="clear-log" type="button" style="padding:2px 6px;font-size:10px;">清空</button>
+	<div id="io-bar" class="io-bar">
+		<canvas id="display-canvas" width="128" height="64"></canvas>
+	</div>
+
+	<!-- 3. 示波器 / 波形区 -->
+	<main class="scope-wrap">
+		<div class="scope-head">
+			<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+				<span class="scope-title">示波器 / 波形 (Waveform)</span>
+				<div class="scope-controls">
+					<button id="scope-zoom-out" type="button" title="缩小时间轴 (Ctrl/Cmd + 滚轮)">−</button>
+					<span id="scope-span" class="scope-span-label">20.0 ms</span>
+					<button id="scope-zoom-in" type="button" title="放大时间轴 (Ctrl/Cmd + 滚轮)">+</button>
+					<button id="scope-fit" type="button" title="适应全部已采集波形">适应</button>
+					<button id="scope-follow" type="button" class="active" title="自动跟随最新仿真时间">跟随</button>
+					<button id="scope-lock-ref" type="button" title="锁定当前波形作为虚线参考（便于开关 PCB 寄生对比）">锁定参考波形</button>
+				</div>
+				<span id="cursor-readout" class="cursor-readout">游标：点击设 T1/T2 · 滚轮缩放/平移</span>
+			</div>
+			<form id="probe-form" class="probe-form">
+				<input id="probe-point" type="text" list="probe-candidates" placeholder="选择或输入探针 (如 U1:GPIO8)" style="width:175px;" />
+				<datalist id="probe-candidates"></datalist>
+				<button type="submit">+ 添加</button>
+				<button id="probe-from-sel" type="button" title="从原理图当前选中的器件、引脚或网络添加探针">从画布选中添加</button>
+			</form>
 		</div>
-		<pre id="boot-log"></pre>
+		<div id="probe-bar" class="probe-bar"></div>
+		<div id="scope-viewport" class="scope-viewport">
+			<div id="scope-spacer" style="height:100%;pointer-events:none;"></div>
+			<div class="scope-sticky" style="position:sticky;left:0;top:0;width:100%;height:100%;margin-top:-100%;">
+				<canvas id="scope"></canvas>
+			</div>
+		</div>
+	</main>
+
+	<!-- 4. 底部功能面板 -->
+	<nav class="tabs-bar">
+		<button class="tab-btn active" data-tab="serial" type="button">UART / 绘图</button>
+		<button class="tab-btn" data-tab="boards" type="button">多板与代码 <span id="badge-boards" class="tab-badge">0</span></button>
+		<button class="tab-btn" data-tab="screen" type="button">屏幕 / 触摸</button>
+		<button class="tab-btn" data-tab="decode" type="button">总线解码 <span id="badge-decode" class="tab-badge">0</span></button>
+		<button class="tab-btn" data-tab="debug" type="button">调试</button>
+		<button class="tab-btn" data-tab="health" type="button">健康诊断 / SPICE <span id="badge-health" class="tab-badge">0</span></button>
+		<button class="tab-btn" data-tab="mapper" type="button">器件映射 <span id="badge-unmapped" class="tab-badge">0</span></button>
+		<button class="tab-btn" data-tab="cli" type="button">CLI / 日志</button>
+		<span id="scope-meta" style="margin-left:auto;font-family:ui-monospace,monospace;font-size:10.5px;color:var(--muted);">0 ms</span>
+	</nav>
+
+	<section class="bottom-pane">
+		<div id="tab-serial" class="tab-panel active">
+			<div id="serial-subtabs" class="serial-subtabs"></div>
+			<div style="flex:1;display:flex;overflow:hidden;">
+				<pre id="serial" class="term" style="flex:1;"></pre>
+				<canvas id="serial-plot" style="flex:1;border-left:1px solid var(--line);"></canvas>
+			</div>
+			<form id="serial-form" class="tx-row">
+				<select id="board-select" style="display:none;"></select>
+				<input id="serial-input" type="text" placeholder="向 MCU UART0 / MicroPython REPL 发送命令…" />
+				<button type="submit">发送</button>
+				<button id="toggle-serial-plot" type="button">绘图仪</button>
+				<button id="clear-serial" type="button">清空</button>
+			</form>
+		</div>
+
+		<div id="tab-boards" class="tab-panel">
+			<div class="boards-workspace">
+				<div class="boards-sidebar">
+					<div id="boards-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+					<div id="storage-panel" style="border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:5px;">
+						<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+							<span class="card-detail" style="font-weight:600;color:var(--ink);">虚拟存储 & Flash 镜像</span>
+							<button id="btn-export-flash" type="button" style="padding:2px 6px;font-size:10px;">导出 Flash (.bin)</button>
+						</div>
+						<div id="storage-list" style="display:flex;flex-direction:column;gap:5px;"></div>
+					</div>
+				</div>
+				<div id="code-pane" class="code-pane">
+					<div class="code-head">
+						<span id="code-file-title" class="code-meta">未打开文件 · 请在左侧选择或新建脚本</span>
+						<div style="display:flex;gap:4px;align-items:center;">
+							<button id="code-save-btn" type="button" disabled>保存</button>
+							<button id="code-run-btn" type="button" class="primary" disabled>保存并运行</button>
+							<button id="code-export-btn" type="button" disabled>导出文件</button>
+						</div>
+					</div>
+					<textarea id="code-editor" spellcheck="false" placeholder="在左侧点击文件（如 main.py / code.py / program.asm）即可在此编辑…"></textarea>
+				</div>
+			</div>
+		</div>
+
+		<div id="tab-screen" class="tab-panel">
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);justify-content:space-between;">
+				<div style="display:flex;align-items:center;gap:6px;">
+					<span id="screen-meta" style="font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);">未检测到屏幕外设</span>
+					<span class="card-detail">支持鼠标点击 / 拖拽触摸交互 (0..4095)</span>
+				</div>
+				<div style="display:flex;gap:4px;align-items:center;">
+					<button id="screen-zoom-out" type="button">−</button>
+					<span id="screen-zoom-label" class="scope-span-label">适应</span>
+					<button id="screen-zoom-in" type="button">+</button>
+					<button id="screen-zoom-fit" type="button">适应</button>
+				</div>
+			</div>
+			<div id="screen-stage" class="screen-stage">
+				<canvas id="screen-canvas" width="240" height="240"></canvas>
+			</div>
+		</div>
+
+		<div id="tab-decode" class="tab-panel">
+			<form id="decoder-form" class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);">
+				<input id="decoder-spec" type="text" placeholder="如 uart:rx=U1:TX,baud=115200 或 i2c:sda=U1:GPIO4,scl=U1:GPIO5" />
+				<button type="submit">添加解码器</button>
+			</form>
+			<div id="decode-list" class="scroll-area"></div>
+		</div>
+
+		<div id="tab-debug" class="tab-panel">
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);">
+				<select id="debug-board-select"></select>
+				<button id="debug-step-btn" type="button">单步指令</button>
+				<button id="debug-run-btn" type="button">继续至断点</button>
+				<input id="debug-bp-input" type="text" placeholder="断点地址 0x42000100" style="width:135px;flex:none;" />
+				<button id="debug-bp-add" type="button">设断点</button>
+				<button id="debug-bp-clear" type="button">清断点</button>
+				<input id="debug-mem-input" type="text" placeholder="内存 0x3fc80000" style="width:120px;flex:none;" />
+				<button id="debug-mem-btn" type="button">读内存</button>
+			</div>
+			<div class="split-cols">
+				<div class="split-col"><pre id="debug-regs" class="term"></pre></div>
+				<div class="split-col"><pre id="debug-disasm" class="term"></pre></div>
+			</div>
+		</div>
+
+		<div id="tab-health" class="tab-panel">
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);">
+				<button id="btn-run-health" type="button">健康检查与画布高亮</button>
+				<button id="btn-dc-op" type="button">画布 DC 工作点高亮</button>
+				<button id="btn-spice-deck" type="button">查看 SPICE 网表</button>
+				<span id="parasitic-summary" style="color:var(--muted);font-size:11px;margin-left:6px;"></span>
+			</div>
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);gap:5px;padding:3px 8px;">
+				<span class="card-detail">AC / 参数扫描:</span>
+				<input id="ac-drive" type="text" list="probe-candidates" placeholder="激励源 part:pin" style="width:115px;flex:none;" />
+				<input id="ac-probe" type="text" list="probe-candidates" placeholder="探测点 part:pin" style="width:115px;flex:none;" />
+				<input id="ac-start" type="text" value="10" placeholder="起始Hz" style="width:55px;flex:none;" />
+				<input id="ac-stop" type="text" value="1000000" placeholder="截止Hz" style="width:70px;flex:none;" />
+				<select id="ac-sweep" style="width:75px;">
+					<option value="decade">十倍频</option>
+					<option value="octave">倍频程</option>
+					<option value="linear">线性</option>
+				</select>
+				<button id="btn-run-ac" type="button">AC 扫频</button>
+				<span class="tool-sep"></span>
+				<select id="param-target" style="width:110px;"><option value="">选参数器件</option></select>
+				<input id="param-values" type="text" value="1k, 4.7k, 10k" placeholder="步进值 (逗号分隔)" style="width:110px;flex:none;" />
+				<button id="btn-run-param" type="button">参数扫描</button>
+			</div>
+			<div id="health-area" class="scroll-area">
+				<canvas id="bode-canvas"></canvas>
+				<div id="health-content" style="display:flex;flex-direction:column;gap:6px;"></div>
+			</div>
+		</div>
+
+		<div id="tab-mapper" class="tab-panel">
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);justify-content:space-between;">
+				<span id="mapper-summary" style="color:var(--muted);font-size:11px;">正在读取器件映射…</span>
+				<div style="display:flex;gap:4px;">
+					<button id="btn-mapper-sync" type="button">重新同步原理图</button>
+					<button id="btn-mapper-custom-parts" type="button" class="primary">管理 Litz Custom Part…</button>
+				</div>
+			</div>
+			<div id="mapper-list" class="scroll-area"></div>
+		</div>
+
+		<div id="tab-cli" class="tab-panel">
+			<form id="cli-form" class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);">
+				<input id="cli-url" type="text" placeholder="粘贴 `litz connect-editor` 或 MCP 中继地址 (如 ws://127.0.0.1:4193/ws)" />
+				<input id="cli-token" type="password" placeholder="Token (可选)" style="width:95px;flex:none;" />
+				<button id="cli-connect-btn" type="submit">连接</button>
+				<button id="cli-preset-mcp" type="button" title="连接本地 MCP 中继默认地址 ws://127.0.0.1:4193/ws">MCP (4193)</button>
+				<button id="cli-preset-cli" type="button" title="连接本地 CLI 默认地址 ws://127.0.0.1:4190">CLI (4190)</button>
+				<button id="cli-build-btn" type="button">CLI 编译推送</button>
+				<button id="cli-save-btn" type="button">存到 CLI 库</button>
+				<button id="cli-disconnect-btn" type="button">断开</button>
+				<button id="clear-log" type="button">清空日志</button>
+			</form>
+			<pre id="boot-log" class="term" style="color:#9ed9b0;"></pre>
+		</div>
+	</section>
+
+	<!-- 5. 独立弹窗：Litz Custom Part 管理 -->
+	<div id="custom-part-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title">
+		<div class="modal-dialog">
+			<div class="modal-head">
+				<span id="cp-modal-title" class="modal-title">Litz Custom Part 管理</span>
+				<div style="display:flex;gap:6px;align-items:center;">
+					<label class="btn primary">导入 Part 包 (.zip)<input id="cp-import-zip" type="file" accept=".zip" hidden /></label>
+					<label class="btn">导入规则 JSON<input id="cp-import-file" type="file" accept=".json" hidden /></label>
+					<button id="cp-export-btn" type="button">导出规则 JSON</button>
+					<button id="cp-close-btn" type="button">关闭</button>
+				</div>
+			</div>
+			<div class="modal-body">
+				<aside class="modal-sidebar">
+					<div class="modal-sidebar-top">
+						<input id="cp-search" type="text" placeholder="搜索料号/类型…" />
+						<button id="cp-new-btn" type="button" class="primary">+ 新建</button>
+					</div>
+					<div id="cp-list" class="cp-list"></div>
+				</aside>
+				<form id="cp-form" class="modal-form-pane">
+					<div class="form-grid">
+						<div class="field">
+							<label for="cp-key">匹配关键字 (LCSC 料号 / 型号 / 器件名)</label>
+							<input id="cp-key" type="text" placeholder="如 C12345 或 LM358_CUSTOM" required />
+						</div>
+						<div class="field">
+							<label for="cp-type">器件类型 / Part ID</label>
+							<input id="cp-type" type="text" list="cp-type-presets" placeholder="如 litz-opamp 或 litz-custom" required />
+							<datalist id="cp-type-presets">
+								<option value="litz-opamp"></option>
+								<option value="litz-voltage-regulator"></option>
+								<option value="litz-custom"></option>
+								<option value="litz-ne555"></option>
+								<option value="litz-lm386"></option>
+								<option value="litz-crystal"></option>
+								<option value="litz-nmos"></option>
+								<option value="litz-pmos"></option>
+								<option value="litz-ssd1306"></option>
+								<option value="litz-mpu6050"></option>
+								<option value="board-esp32-c3-devkitm-1"></option>
+								<option value="board-ch32v003"></option>
+							</datalist>
+						</div>
+					</div>
+					<div class="form-grid">
+						<div class="field">
+							<label for="cp-kind">器件分类</label>
+							<select id="cp-kind">
+								<option value="analog">模拟 / 电源 (analog)</option>
+								<option value="mcu">微控制器 / 开发板 (mcu)</option>
+								<option value="passive">无源器件 (passive)</option>
+								<option value="io">外设 / 显示 / 交互 (io)</option>
+							</select>
+						</div>
+						<div class="field">
+							<label for="cp-fallback">兜底仿真桩 (无 SPICE 模型时)</label>
+							<select id="cp-fallback">
+								<option value="">无兜底桩</option>
+								<option value="ideal-power">理想供电桩 (ideal-power)</option>
+								<option value="fixed-high">固定高电平 (fixed-high)</option>
+								<option value="fixed-low">固定低电平 (fixed-low)</option>
+								<option value="hi-z">高阻态 (hi-z)</option>
+							</select>
+						</div>
+					</div>
+					<div class="field">
+						<label for="cp-pinmap">引脚正则映射 (可选，格式：原理图引脚=Litz引脚，逗号分隔，如 1=IN+, 2=IN-, 3=OUT)</label>
+						<input id="cp-pinmap" type="text" placeholder="如 1=IN+, 2=IN-, 3=OUT, 4=V-, 8=V+" />
+					</div>
+					<div class="field" style="flex:1;">
+						<label for="cp-spice">厂商 SPICE .SUBCKT 模型文本 (可选)</label>
+						<textarea id="cp-spice" rows="5" placeholder=".SUBCKT LM358 IN+ IN- VCC GND OUT&#10;...&#10;.ENDS"></textarea>
+					</div>
+					<div class="field">
+						<label for="cp-note">备注 (可选)</label>
+						<input id="cp-note" type="text" placeholder="如：SOP-8 封装运放，替代通用 LM358" />
+					</div>
+					<div class="modal-foot">
+						<button id="cp-reset-btn" type="button">清空表单</button>
+						<button type="submit" class="primary">保存并同步原理图</button>
+					</div>
+				</form>
+			</div>
+		</div>
 	</div>
 
 	<script>
@@ -277,7 +1165,7 @@
 				var r = e.reason;
 				window.__litzLog('REJ: ' + (r && r.message ? r.message : String(r)));
 			});
-			window.__litzLog('HTML loaded · proto=' + location.protocol + ' · eda=' + (typeof eda));
+			window.__litzLog('Litz Studio loaded · eda=' + (typeof eda));
 		})();
 	</script>
 	<script src="./app.js"></script>

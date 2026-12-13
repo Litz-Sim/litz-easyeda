@@ -2,8 +2,8 @@
 	"name": "litz-easyeda",
 	"uuid": "bd5f34e2cf8b4fe9881c85002aa9b200",
 	"displayName": "Litz 仿真器",
-	"description": "在嘉立创EDA专业版中运行 Litz 的固件级电路仿真",
-	"version": "0.3.1",
+	"description": "在嘉立创EDA专业版中运行 Litz 的固件级混合信号电路仿真",
+	"version": "0.5.0",
 	"publisher": "RedElectricity",
 	"engines": {
 		"eda": "^3.2.0"
@@ -34,8 +34,13 @@
 				"menuItems": [
 					{
 						"id": "litz-run",
-						"title": "运行仿真 (示波器与串口)",
+						"title": "打开 Litz 仿真工作台",
 						"registerFn": "openSimulator"
+					},
+					{
+						"id": "litz-sync",
+						"title": "同步多页原理图",
+						"registerFn": "syncSchematic"
 					},
 					{
 						"id": "litz-bind",
@@ -43,19 +48,29 @@
 						"registerFn": "bindSelectedPart"
 					},
 					{
+						"id": "litz-custom-parts",
+						"title": "管理 Custom Part...",
+						"registerFn": "openCustomParts"
+					},
+					{
 						"id": "litz-unmapped",
-						"title": "高亮未映射器件",
+						"title": "交叉探测未映射器件",
 						"registerFn": "highlightUnmapped"
 					},
 					{
-						"id": "litz-firmware",
-						"title": "导入固件 (.bin/.elf/.uf2)...",
-						"registerFn": "loadFirmware"
+						"id": "litz-health",
+						"title": "运行电气应力与 PI/SI 健康检查",
+						"registerFn": "runHealthCheck"
 					},
 					{
-						"id": "litz-sync",
-						"title": "同步原理图",
-						"registerFn": "syncSchematic"
+						"id": "litz-mcp",
+						"title": "连接本地 MCP 中继 (4193)...",
+						"registerFn": "connectMcpPrompt"
+					},
+					{
+						"id": "litz-cli",
+						"title": "连接 Litz CLI (connect editor)...",
+						"registerFn": "connectCliPrompt"
 					},
 					{
 						"id": "litz-about",

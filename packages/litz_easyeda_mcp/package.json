@@ -1,0 +1,53 @@
+{
+  "name": "@litz-sim/litz_easyeda_mcp",
+  "version": "0.1.0",
+  "description": "Lightweight local MCP stdio-to-WebSocket bridge for Litz EasyEDA Pro extension",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "litz-easyeda-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "litz",
+    "easyeda",
+    "lceda",
+    "mcp",
+    "model-context-protocol",
+    "eda",
+    "spice",
+    "simulation"
+  ],
+  "author": "RedElectricity",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.17.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --experimental-strip-types --test tests/*.test.ts",
+    "prepublishOnly": "npm run check && npm run build && npm test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.3"
+  }
+}

@@ -15,5 +15,7 @@
 /iframe/blinky.diagram.json
 /iframe/blinky.bin
 /node_modules/
+/packages/*/node_modules/
+/packages/*/dist/
 /.eslintcache
 debug.log

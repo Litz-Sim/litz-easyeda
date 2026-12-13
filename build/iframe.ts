@@ -36,11 +36,6 @@ async function main(): Promise<void> {
 		path.join(root, 'node_modules/@litz-sim/litz/litz_wasm.wasm'),
 		path.join(iframe, 'litz_wasm.wasm'),
 	);
-	await fs.copy(
-		path.join(root, 'assets/blinky.diagram.json'),
-		path.join(iframe, 'blinky.diagram.json'),
-	);
-	await fs.copy(path.join(root, 'assets/blinky.bin'), path.join(iframe, 'blinky.bin'));
 
 	console.log('Iframe bundle inlined into: iframe/index.html');
 }

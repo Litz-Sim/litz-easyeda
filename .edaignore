@@ -7,7 +7,9 @@
 /coverage/
 /examples/
 /node_modules/
+/packages/
 /src/
+/tests/
 /.editorconfig
 /.gitattributes
 /.gitignore

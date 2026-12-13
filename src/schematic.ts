@@ -1,12 +1,15 @@
 /**
- * Extracts components, pin metadata, and netlist connectivity from the active
- * EasyEDA Pro schematic document.
+ * Multi-sheet & hierarchical schematic extractor for EasyEDA Pro.
+ * Reads components, pin metadata, power nets, net ports, buses, and Protel2
+ * connectivity across all schematic pages in the active project.
  */
 
 export interface EdaPinInfo {
 	number: string;
 	name: string;
 	net: string;
+	x?: number;
+	y?: number;
 }
 
 export interface EdaComponentInfo {
@@ -15,7 +18,16 @@ export interface EdaComponentInfo {
 	name: string;
 	value: string;
 	manufacturerPart: string;
+	lcscPart?: string;
+	footprint?: string;
 	litzPart: string;
+	pageUuid?: string;
+	pageName?: string;
+	x?: number;
+	y?: number;
+	rotation?: number;
+	mirror?: boolean;
+	otherProperty?: Record<string, string | number | boolean>;
 	pins: EdaPinInfo[];
 }
 
@@ -27,12 +39,34 @@ export interface EdaNetNode {
 export interface EdaNetInfo {
 	name: string;
 	nodes: EdaNetNode[];
+	isPower?: boolean;
+	isGround?: boolean;
+	busGroup?: string;
+}
+
+export interface EdaSchematicPageSummary {
+	uuid: string;
+	name: string;
 }
 
 export interface EdaSchematicSnapshot {
+	pages?: EdaSchematicPageSummary[];
 	components: EdaComponentInfo[];
 	nets: EdaNetInfo[];
 	extractedAt: number;
+}
+
+const GROUND_NET_RE = /^(?:GND|AGND|DGND|PGND|VSS|GNDA|GNDD|GND_\w+)$/i;
+const POWER_NET_RE = /^(?:VCC|VDD|VBUS|VIN|VBAT|VSYS|AVCC|DVDD|3V3|3\.3V|5V|12V|1V8|1\.8V|\+\d+(?:\.\d+)?V\d*)$/i;
+const BUS_NET_RE = /^([A-Z_]+)\[?\d+\]?$/i;
+
+export function classifyNetName(name: string): { isGround: boolean; isPower: boolean; busGroup?: string } {
+	const trimmed = name.trim();
+	const isGround = GROUND_NET_RE.test(trimmed);
+	const isPower = !isGround && POWER_NET_RE.test(trimmed);
+	const busMatch = BUS_NET_RE.exec(trimmed);
+	const busGroup = busMatch && !isGround && !isPower ? busMatch[1] : undefined;
+	return { isGround, isPower, ...(busGroup ? { busGroup } : {}) };
 }
 
 /**
@@ -64,7 +98,8 @@ export function parseProtel2Netlist(raw: string): EdaNetInfo[] {
 		}
 		if (line === ')') {
 			if (inNet && currentName && currentNodes.length > 0) {
-				nets.push({ name: currentName, nodes: currentNodes });
+				const meta = classifyNetName(currentName);
+				nets.push({ name: currentName, nodes: currentNodes, ...meta });
 			}
 			inNet = false;
 			continue;
@@ -103,11 +138,30 @@ function readProp(props: Record<string, string | number | boolean> | undefined, 
 	return '';
 }
 
+function extractLcscPart(props: Record<string, string | number | boolean> | undefined): string {
+	const raw = readProp(props, ['Supplier Part', 'LCSC Part', 'LCSC Part #', 'LCSC', 'JLCPCB Part']);
+	if (!raw)
+		return '';
+	const match = /\b(C\d{4,})\b/i.exec(raw);
+	return match ? match[1].toUpperCase() : raw;
+}
+
 export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
-	const [rawComponents, protel2Raw] = await Promise.all([
-		eda.sch_PrimitiveComponent.getAll(),
+	const [pagesRaw, currentPageRaw, allPageComponents, protel2Raw] = await Promise.all([
+		eda.dmt_Schematic.getAllSchematicPagesInfo().catch(() => []),
+		eda.dmt_Schematic.getCurrentSchematicPageInfo().catch(() => undefined),
+		eda.sch_PrimitiveComponent.getAll(ESCH_PrimitiveComponentType.COMPONENT, true).catch(() => []),
 		eda.sch_Netlist.getNetlist(ESYS_NetlistType.PROTEL2).catch(() => ''),
 	]);
+
+	const rawComponents = (allPageComponents && allPageComponents.length > 0)
+		? allPageComponents
+		: await eda.sch_PrimitiveComponent.getAll().catch(() => []);
+
+	const pages: EdaSchematicPageSummary[] = (pagesRaw ?? []).map(p => ({
+		uuid: p.uuid,
+		name: p.name,
+	}));
 
 	const nets = parseProtel2Netlist(protel2Raw);
 	const pinNetLookup = new Map<string, string>();
@@ -124,12 +178,20 @@ export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
 			continue;
 
 		const primitiveId = comp.getState_PrimitiveId();
-		const props = comp.getState_OtherProperty();
-		const value = readProp(props, ['Value', 'value', 'Resistance', 'Capacitance', 'Inductance']);
-		const manufacturerPart = readProp(props, ['Manufacturer Part', 'Supplier Part', 'Device', 'Model', 'LCSC Part Name']);
+		const props = comp.getState_OtherProperty() as Record<string, string | number | boolean> | undefined;
+		const value = readProp(props, ['Value', 'value', 'Resistance', 'Capacitance', 'Inductance', 'Frequency']);
+		const manufacturerPart = readProp(props, ['Manufacturer Part', 'Device', 'Model', 'LCSC Part Name']);
+		const lcscPart = extractLcscPart(props);
+		const footprint = readProp(props, ['Footprint', 'Package', '封装'])
+			|| String((comp as unknown as { getState_Footprint?: () => { name?: string } }).getState_Footprint?.()?.name ?? '').trim();
 		const rawName = (comp.getState_Name() ?? '').trim();
 		const name = rawName && !rawName.startsWith('={') ? rawName : (manufacturerPart || rawName);
 		const litzPart = readProp(props, ['Litz Part', 'LitzPart', 'litz_part', 'Litz Type', 'litz_type']);
+
+		const x = (comp as unknown as { getState_X?: () => number }).getState_X?.();
+		const y = (comp as unknown as { getState_Y?: () => number }).getState_Y?.();
+		const rotation = (comp as unknown as { getState_Rotation?: () => number }).getState_Rotation?.();
+		const mirror = (comp as unknown as { getState_Mirror?: () => boolean }).getState_Mirror?.();
 
 		const rawPins = (await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(primitiveId).catch(() => [])) ?? [];
 		const pins: EdaPinInfo[] = rawPins.map((pin) => {
@@ -137,7 +199,15 @@ export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
 			const pinName = (pin.getState_PinName() ?? '').trim();
 			const directNet = (pin as unknown as { getState_Net?: () => string }).getState_Net?.() ?? '';
 			const net = directNet || (pinNetLookup.get(`${designator}:${number}`) ?? '');
-			return { number, name: pinName, net };
+			const px = (pin as unknown as { getState_X?: () => number }).getState_X?.();
+			const py = (pin as unknown as { getState_Y?: () => number }).getState_Y?.();
+			return {
+				number,
+				name: pinName,
+				net,
+				...(typeof px === 'number' ? { x: px } : {}),
+				...(typeof py === 'number' ? { y: py } : {}),
+			};
 		});
 
 		components.push({
@@ -146,12 +216,21 @@ export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
 			name,
 			value,
 			manufacturerPart,
+			lcscPart,
+			footprint,
 			litzPart,
+			...(currentPageRaw?.uuid ? { pageUuid: currentPageRaw.uuid, pageName: currentPageRaw.name } : {}),
+			...(typeof x === 'number' ? { x } : {}),
+			...(typeof y === 'number' ? { y } : {}),
+			...(typeof rotation === 'number' ? { rotation } : {}),
+			...(typeof mirror === 'boolean' ? { mirror } : {}),
+			...(props ? { otherProperty: { ...props } } : {}),
 			pins,
 		});
 	}
 
 	return {
+		pages,
 		components,
 		nets,
 		extractedAt: Date.now(),

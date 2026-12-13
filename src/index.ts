@@ -1,22 +1,24 @@
 /**
  * Litz for EasyEDA Pro — extension entry.
  *
- * Runs the Litz WASM engine inside the extension host and streams oscilloscope,
- * LED/button, and UART state to the lightweight `/iframe/index.html` monitor
- * over `eda.sys_MessageBus`.
+ * Runs the Litz WASM engine + `connect editor` CLI/MCP bridge inside the
+ * extension host and streams scope, bus decodes, health diagnostics, display,
+ * audio, and serial state to `/iframe/index.html` over `eda.sys_MessageBus`.
  */
 import extensionConfig from '../extension.json' with { type: 'json' };
 import {
+	connectCliBridge,
 	handleSimCmd,
-	setHostFirmware,
+	runHealthCheckOnCanvas,
 	syncFromActiveSchematic,
 	TOPIC_SIM_CMD,
-} from './engine';
-import { mapSchematicToLitz } from './mapper';
-import { extractActiveSchematic } from './schematic';
+} from './engine.ts';
+import { mapSchematicToLitz } from './mapper.ts';
+import { extractActiveSchematic } from './schematic.ts';
+import { clearCrossProbeMarkers, crossProbeComponents } from './writeback.ts';
 
-const SIMULATOR_WIDTH = 760;
-const SIMULATOR_HEIGHT = 540;
+const SIMULATOR_WIDTH = 980;
+const SIMULATOR_HEIGHT = 720;
 
 let busBound = false;
 
@@ -38,8 +40,12 @@ export function activate(status?: 'onStartupFinished', arg?: string): void {
 export function openSimulator(): void {
 	ensureMessageBus();
 	eda.sys_IFrame.openIFrame('/iframe/index.html', SIMULATOR_WIDTH, SIMULATOR_HEIGHT);
+}
+
+export function openCustomParts(): void {
+	openSimulator();
 	setTimeout(() => {
-		void handleSimCmd({ cmd: 'ready' });
+		eda.sys_MessageBus.publish('litz:open-modal', { modal: 'custom-parts' });
 	}, 450);
 }
 
@@ -74,7 +80,7 @@ export function bindSelectedPart(): void {
 
 		eda.sys_Dialog.showInputDialog(
 			`为器件 ${designator} 设置 Litz Part ID（留空则清除）：`,
-			'常用示例：litz-led / litz-pushbutton / litz-opamp / board-esp32-c3-devkitm-1',
+			'常用示例：litz-led / litz-pushbutton / litz-opamp / litz-sn76489 / litz-crystal / board-esp32-c3-devkitm-1',
 			`绑定 Litz Part · ${designator}`,
 			'text',
 			currentPart,
@@ -122,6 +128,7 @@ export function highlightUnmapped(): void {
 		const snapshot = await extractActiveSchematic();
 		const mapped = mapSchematicToLitz(snapshot);
 		if (mapped.unmapped.length === 0) {
+			await clearCrossProbeMarkers();
 			eda.sys_Message.showToastMessage(
 				`全部 ${mapped.mapped.length} 个器件均已映射`,
 				ESYS_ToastMessageType.SUCCESS,
@@ -130,11 +137,10 @@ export function highlightUnmapped(): void {
 			return;
 		}
 		const ids = mapped.unmapped.map(u => u.primitiveId);
-		eda.sch_SelectControl.clearSelected();
-		await eda.sch_SelectControl.doSelectPrimitives(ids);
+		await crossProbeComponents(ids, { zoom: true, color: { r: 251, g: 191, b: 36, alpha: 0.9 } });
 		const names = mapped.unmapped.map(u => u.designator).join(', ');
 		eda.sys_Message.showToastMessage(
-			`已选中 ${ids.length} 个未映射器件：${names}`,
+			`已高亮 ${ids.length} 个未映射器件：${names}`,
 			ESYS_ToastMessageType.INFO,
 			4,
 		);
@@ -147,22 +153,79 @@ export function highlightUnmapped(): void {
 	});
 }
 
-export function loadFirmware(): void {
+export function runHealthCheck(): void {
 	ensureMessageBus();
-	void (async () => {
-		const file = await eda.sys_FileSystem.openReadFileDialog(['.bin', '.elf', '.uf2'], false);
-		if (!file)
-			return;
-		const buf = await file.arrayBuffer();
-		setHostFirmware(file.name, new Uint8Array(buf));
-		eda.sys_Message.showToastMessage(`已加载固件：${file.name}`, ESYS_ToastMessageType.SUCCESS, 2);
-	})().catch((err) => {
+	const report = runHealthCheckOnCanvas();
+	if (!report) {
+		eda.sys_Message.showToastMessage('请先打开 Litz 仿真面板并启动一次仿真', ESYS_ToastMessageType.WARNING, 3);
+		return;
+	}
+	const { errors, warnings } = report.summary;
+	if (errors === 0 && warnings === 0) {
+		eda.sys_Message.showToastMessage('电路健康检查通过：未发现电气应力或 PI/SI 异常', ESYS_ToastMessageType.SUCCESS, 3);
+	}
+	else {
 		eda.sys_Message.showToastMessage(
-			`读取固件失败：${err instanceof Error ? err.message : String(err)}`,
-			ESYS_ToastMessageType.ERROR,
+			`健康检查发现 ${errors} 个错误、${warnings} 个警告，已在画布与面板标出`,
+			errors > 0 ? ESYS_ToastMessageType.ERROR : ESYS_ToastMessageType.WARNING,
 			4,
 		);
-	});
+	}
+}
+
+function connectBridgeUrl(raw: string): void {
+	let wsUrl = raw.trim();
+	let token = '';
+	try {
+		const parsed = new URL(wsUrl);
+		token = parsed.searchParams.get('token') ?? '';
+		if (!token && parsed.hash.startsWith('#')) {
+			const hashParams = new URLSearchParams(parsed.hash.slice(1));
+			token = hashParams.get('token') ?? '';
+			parsed.hash = '';
+		}
+		parsed.searchParams.delete('token');
+		wsUrl = parsed.toString();
+	}
+	catch {
+		// keep raw
+	}
+	connectCliBridge(wsUrl, token);
+	eda.sys_Message.showToastMessage(`正在连接 ${wsUrl}...`, ESYS_ToastMessageType.INFO, 2);
+}
+
+export function connectMcpPrompt(): void {
+	ensureMessageBus();
+	eda.sys_Dialog.showInputDialog(
+		'输入本地 MCP 中继 WebSocket 地址（默认端口 4193）：',
+		'配合 @litz-sim/litz_easyeda_mcp 使用，AI Agent 可直接读取/修改原理图、跑仿真与健康检查。',
+		'连接本地 MCP 中继',
+		'text',
+		'ws://127.0.0.1:4193/ws',
+		{ placeholder: 'ws://127.0.0.1:4193/ws' },
+		(value: string | undefined) => {
+			if (!value)
+				return;
+			connectBridgeUrl(String(value));
+		},
+	);
+}
+
+export function connectCliPrompt(): void {
+	ensureMessageBus();
+	eda.sys_Dialog.showInputDialog(
+		'输入 `litz connect editor` 输出的 WebSocket 地址（可附带 ?token=...）：',
+		'连接后可在本地 CLI 编译固件并推送至 EasyEDA Pro。',
+		'连接 Litz CLI Bridge',
+		'text',
+		'ws://127.0.0.1:4190',
+		{ placeholder: 'ws://127.0.0.1:4190' },
+		(value: string | undefined) => {
+			if (!value)
+				return;
+			connectBridgeUrl(String(value));
+		},
+	);
 }
 
 export function about(): void {
