@@ -18,13 +18,14 @@ import { loadLitz } from '@litz-sim/litz';
 import { MultiBoardManager } from './boardManager.ts';
 import { exportPartCacheJson, importPartCacheJson, loadPartCache, removePartCacheRule, savePartCacheRule } from './cache.ts';
 import { EditorLinkClient } from './editorLink.ts';
-import { analyzeCircuitHealth } from './health.ts';
+import { analyzeCircuitHealth, collectNativeDrcDiagnostics } from './health.ts';
 import { mapSchematicToLitz } from './mapper.ts';
 import { dispatchMcpTool } from './mcpBridge.ts';
 import { injectPcbParasitics } from './parasitics.ts';
 import { collectPackageManifests, collectPackageSpiceMap, installPartPackageFromBase64, listPartPackageSummaries, removePartPackage } from './partPackages.ts';
 import { extractPcbTraceGeometry } from './pcb.ts';
 import { afterStaging, rawPaste, storageBootstrap } from './python.ts';
+import { buildBomReviewMarkdown } from './report.ts';
 import { extractActiveSchematic } from './schematic.ts';
 import { bindVendorModelsToSession, parseSpiceSubcircuits } from './spice.ts';
 import { loadStudioPrefs, saveStudioPrefs } from './studioPrefs.ts';
@@ -63,7 +64,7 @@ export interface ProbeCandidate {
 export interface NamedControlItem {
 	id: string;
 	designator: string;
-	control: 'temperature' | 'voltage' | 'power';
+	control: 'temperature' | 'humidity' | 'pressure' | 'ax' | 'voltage' | 'power';
 	label: string;
 	value: number | string;
 	min?: number;
@@ -670,6 +671,51 @@ function buildNamedControls(): NamedControlItem[] {
 				unit: '°C',
 			});
 		}
+		if (/dht|sht/.test(t)) {
+			const key = `${m.litzId}:humidity`;
+			const val = typeof namedControlValues.get(key) === 'number' ? namedControlValues.get(key) as number : 50;
+			items.push({
+				id: m.litzId,
+				designator: m.designator,
+				control: 'humidity',
+				label: `${m.designator} 湿度`,
+				value: val,
+				min: 0,
+				max: 100,
+				step: 1,
+				unit: '%',
+			});
+		}
+		if (/bmp/.test(t)) {
+			const key = `${m.litzId}:pressure`;
+			const val = typeof namedControlValues.get(key) === 'number' ? namedControlValues.get(key) as number : 1013;
+			items.push({
+				id: m.litzId,
+				designator: m.designator,
+				control: 'pressure',
+				label: `${m.designator} 气压`,
+				value: val,
+				min: 300,
+				max: 1100,
+				step: 1,
+				unit: 'hPa',
+			});
+		}
+		if (/mpu6050|imu/.test(t)) {
+			const key = `${m.litzId}:ax`;
+			const val = typeof namedControlValues.get(key) === 'number' ? namedControlValues.get(key) as number : 0;
+			items.push({
+				id: m.litzId,
+				designator: m.designator,
+				control: 'ax',
+				label: `${m.designator} X轴加速度`,
+				value: val,
+				min: -16,
+				max: 16,
+				step: 0.1,
+				unit: 'g',
+			});
+		}
 		else if (/vcc|supply|regulator|ldo|buck|boost|battery|ams1117|lm78|mp1584|voltage/.test(t)) {
 			const key = `${m.litzId}:voltage`;
 			const val = typeof namedControlValues.get(key) === 'number' ? namedControlValues.get(key) as number : 3.3;
@@ -1107,9 +1153,9 @@ function selectAutoSolverMode(mapping: LitzMappingResult | null, diagramJson: st
 	}
 }
 
-export async function syncFromActiveSchematic(): Promise<void> {
+export async function syncFromActiveSchematic(loadAllPages = false): Promise<void> {
 	try {
-		const snapshot = await extractActiveSchematic();
+		const snapshot = await extractActiveSchematic({ loadAllPages });
 		currentSnapshot = snapshot;
 		const mapped = mapSchematicToLitz(snapshot);
 		if (mapped.mapped.length === 0) {
@@ -2028,6 +2074,63 @@ export async function handleSimCmd(msg: {
 					filename: 'litz-audio.wav',
 					bytesBase64: encodeBase64Bytes(wav),
 				});
+			}
+			break;
+		}
+		case 'sync-all-pages': {
+			await syncFromActiveSchematic(true);
+			publishState(session ? `${session.chip().name} · ${Math.round(session.ms)} ms` : '就绪');
+			break;
+		}
+		case 'run-health-drc': {
+			if (!session)
+				return;
+			const scope = session.scope();
+			const drcDiags = await collectNativeDrcDiagnostics();
+			const report = analyzeCircuitHealth(session, currentMapping, scope.probes, drcDiags);
+			lastHealthReport = report;
+			const markers = report.diagnostics
+				.filter(d => typeof d.x === 'number' && typeof d.y === 'number')
+				.map(d => ({
+					x: d.x!,
+					y: d.y!,
+					severity: d.severity === 'error' ? 'error' as const : 'warn' as const,
+				}));
+			if (markers.length > 0) {
+				void highlightVoltageHotspots(markers);
+			}
+			emitLog(`健康检查 + 原生 DRC 完成: ${report.summary.errors} 错误, ${report.summary.warnings} 警告`);
+			publishState(`${session.chip().name} · ${Math.round(session.ms)} ms`);
+			break;
+		}
+		case 'export-bom-report': {
+			if (currentSnapshot && currentMapping) {
+				const md = buildBomReviewMarkdown(currentSnapshot, currentMapping, lastHealthReport);
+				eda.sys_MessageBus.publish(TOPIC_SIM_EXPORT, {
+					kind: 'bom-report',
+					filename: 'litz-bom-review.md',
+					text: md,
+				});
+			}
+			break;
+		}
+		case 'install-hub-part': {
+			if (msg.url) {
+				try {
+					const resp = await fetch(msg.url);
+					if (!resp.ok)
+						throw new Error(`HTTP ${resp.status}`);
+					const buf = new Uint8Array(await resp.arrayBuffer());
+					const pkg = await installPartPackageFromBase64(encodeBase64Bytes(buf), msg.name ?? 'hub-part.zip');
+					emitLog(`已从 Litz Hub 安装 Part 包: ${pkg.name} (${pkg.parts.map(p => p.type).join(', ')})`);
+					await syncFromActiveSchematic();
+					publishState(session ? `${session.chip().name} · ${Math.round(session.ms)} ms` : '就绪');
+				}
+				catch (err) {
+					const errMsg = err instanceof Error ? err.message : String(err);
+					emitLog(`从 Hub 安装 Part 包失败: ${errMsg}`);
+					publishState(errMsg, true);
+				}
 			}
 			break;
 		}

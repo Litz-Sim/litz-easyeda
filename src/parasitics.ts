@@ -19,26 +19,27 @@ export interface InjectedParasiticSummary {
 	net: string;
 	lengthMm: number;
 	widthMm: number;
+	viaCount: number;
 	rOhms: number;
 	lNh: number;
 	cPf: number;
 }
 
 /**
- * Estimate 1oz (35um) copper trace resistance, inductance, and capacitance.
- * Sheet resistance of 1oz copper at 25C is ~0.49 mOhm/square.
+ * Estimate 1oz (35um) copper trace + via resistance, inductance, and capacitance.
+ * Sheet resistance of 1oz copper at 25C is ~0.49 mOhm/square; each via adds ~0.5 nH & ~2 mOhm.
  */
-export function estimateTraceRLC(lengthMm: number, widthMm: number, copperOz = 1): {
+export function estimateTraceRLC(lengthMm: number, widthMm: number, copperOz = 1, viaCount = 0): {
 	rOhms: number;
 	lNh: number;
 	cPf: number;
 } {
 	const w = Math.max(0.08, widthMm);
 	const rSheet = 0.00049 / Math.max(0.5, copperOz);
-	const rOhms = Math.max(0.001, rSheet * (lengthMm / w));
-	// Typical microstrip on FR4: ~0.45 nH/mm, ~0.10 pF/mm
-	const lNh = Math.max(0.1, lengthMm * 0.45);
-	const cPf = Math.max(0.05, lengthMm * 0.1);
+	const rOhms = Math.max(0.001, rSheet * (lengthMm / w) + viaCount * 0.002);
+	// Typical microstrip on FR4: ~0.45 nH/mm + ~0.5 nH/via, ~0.10 pF/mm
+	const lNh = Math.max(0.1, lengthMm * 0.45 + viaCount * 0.5);
+	const cPf = Math.max(0.05, lengthMm * 0.1 + viaCount * 0.15);
 	return {
 		rOhms: Number(rOhms.toFixed(4)),
 		lNh: Number(lNh.toFixed(2)),
@@ -87,7 +88,7 @@ export function injectPcbParasitics(
 		if (!geo || geo.totalLengthMm < minLengthMm)
 			continue;
 
-		const rlc = estimateTraceRLC(geo.totalLengthMm, geo.avgWidthMm, copperOz);
+		const rlc = estimateTraceRLC(geo.totalLengthMm, geo.avgWidthMm, copperOz, geo.viaCount);
 		idx += 1;
 		const safeNet = netName.replace(/[^\w-]/g, '_');
 		const rId = `_par_r_${safeNet}_${idx}`;
@@ -122,6 +123,7 @@ export function injectPcbParasitics(
 			net: netName,
 			lengthMm: Number(geo.totalLengthMm.toFixed(2)),
 			widthMm: Number(geo.avgWidthMm.toFixed(3)),
+			viaCount: geo.viaCount,
 			...rlc,
 		});
 	}

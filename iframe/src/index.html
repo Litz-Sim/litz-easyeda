@@ -794,9 +794,11 @@
 			<button type="button" class="menu-trigger">文件</button>
 			<div class="menu-dropdown">
 				<button type="button" class="menu-action" data-menu-action="sync-schematic">同步当前原理图</button>
+				<button type="button" class="menu-action" data-menu-action="sync-all-pages">全量同步所有页</button>
 				<button type="button" class="menu-action" data-menu-action="tab-boards">多板与代码管理…</button>
 				<div class="menu-sep"></div>
 				<button type="button" class="menu-action" data-menu-action="export-proj">导出 Litz 工程 (diagram + toml)</button>
+				<button type="button" class="menu-action" data-menu-action="export-bom-report">导出 BOM 仿真评审报告 (.md)</button>
 				<button type="button" class="menu-action" data-menu-action="export-csv">导出示波器波形 CSV</button>
 				<button type="button" class="menu-action" data-menu-action="export-vcd">导出逻辑分析 VCD</button>
 				<button type="button" class="menu-action" data-menu-action="export-wav">导出音频 WAV</button>
@@ -865,6 +867,7 @@
 		<button id="audio-btn" type="button">音频</button>
 
 		<div class="toolbar-right">
+			<button id="dirty-pill" type="button" class="cli-pill" style="display:none;border-color:var(--warn);color:var(--warn);">● 原理图已变更 · 点此同步</button>
 			<span id="solver-pill" class="fw-chip" style="cursor:default;" title="根据电路规模与器件类型自动选择求解器">自动: SPICE/MNA</span>
 			<button id="btn-boards-shortcut" type="button" class="fw-chip" title="打开多板固件与 board id 管理">板卡: 0</button>
 			<button id="btn-open-custom-parts" type="button" title="打开 Litz Custom Part 管理弹窗">Custom Part (0)</button>
@@ -1007,8 +1010,10 @@
 		<div id="tab-health" class="tab-panel">
 			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);">
 				<button id="btn-run-health" type="button">健康检查与画布高亮</button>
+				<button id="btn-run-health-drc" type="button">含原生 DRC 检查</button>
 				<button id="btn-dc-op" type="button">画布 DC 工作点高亮</button>
 				<button id="btn-spice-deck" type="button">查看 SPICE 网表</button>
+				<button id="btn-export-bom" type="button">导出 BOM 评审</button>
 				<span id="parasitic-summary" style="color:var(--muted);font-size:11px;margin-left:6px;"></span>
 			</div>
 			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);gap:5px;padding:3px 8px;">
@@ -1039,6 +1044,7 @@
 				<span id="mapper-summary" style="color:var(--muted);font-size:11px;">正在读取器件映射…</span>
 				<div style="display:flex;gap:4px;">
 					<button id="btn-mapper-sync" type="button">重新同步原理图</button>
+					<button id="btn-sync-all-pages" type="button">全量扫多页</button>
 					<button id="btn-mapper-custom-parts" type="button" class="primary">管理 Litz Custom Part…</button>
 				</div>
 			</div>
@@ -1129,7 +1135,10 @@
 					</div>
 					<div class="field">
 						<label for="cp-pinmap">引脚正则映射 (可选，格式：原理图引脚=Litz引脚，逗号分隔，如 1=IN+, 2=IN-, 3=OUT)</label>
-						<input id="cp-pinmap" type="text" placeholder="如 1=IN+, 2=IN-, 3=OUT, 4=V-, 8=V+" />
+						<div style="display:flex;gap:6px;align-items:center;">
+							<input id="cp-pinmap" type="text" placeholder="如 1=IN+, 2=IN-, 3=OUT, 4=V-, 8=V+" style="flex:1;" />
+							<button id="cp-auto-pinmap" type="button" title="根据器件类型与未映射器件引脚自动推断映射">自动匹配引脚</button>
+						</div>
 					</div>
 					<div class="field" style="flex:1;">
 						<label for="cp-spice">厂商 SPICE .SUBCKT 模型文本 (可选)</label>
@@ -1138,6 +1147,13 @@
 					<div class="field">
 						<label for="cp-note">备注 (可选)</label>
 						<input id="cp-note" type="text" placeholder="如：SOP-8 封装运放，替代通用 LM358" />
+					</div>
+					<div class="field">
+						<label for="cp-hub-url">Litz Hub 在线 Part 包安装 (.zip URL，可选)</label>
+						<div style="display:flex;gap:6px;align-items:center;">
+							<input id="cp-hub-url" type="text" placeholder="粘贴 Litz Hub 器件包 .zip 下载地址…" style="flex:1;" />
+							<button id="cp-hub-install" type="button">在线安装</button>
+						</div>
 					</div>
 					<div class="modal-foot">
 						<button id="cp-reset-btn" type="button">清空表单</button>

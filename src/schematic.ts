@@ -3,6 +3,14 @@
  * Reads components, pin metadata, power nets, net ports, buses, and Protel2
  * connectivity across all schematic pages in the active project.
  */
+import { enrichComponentsWithLcsc } from './catalog.ts';
+
+export interface ExtractSchematicOptions {
+	/** Open all schematic pages sequentially so EasyEDA loads unopened sheets before reading. */
+	loadAllPages?: boolean;
+	/** Enrich missing footprint / MPN from `eda.lib_Device.getByLcscIds`. Default true. */
+	enrichLcsc?: boolean;
+}
 
 export interface EdaPinInfo {
 	number: string;
@@ -146,10 +154,22 @@ function extractLcscPart(props: Record<string, string | number | boolean> | unde
 	return match ? match[1].toUpperCase() : raw;
 }
 
-export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
-	const [pagesRaw, currentPageRaw, allPageComponents, protel2Raw] = await Promise.all([
-		eda.dmt_Schematic.getAllSchematicPagesInfo().catch(() => []),
-		eda.dmt_Schematic.getCurrentSchematicPageInfo().catch(() => undefined),
+export async function extractActiveSchematic(options: ExtractSchematicOptions = {}): Promise<EdaSchematicSnapshot> {
+	const pagesRaw = await eda.dmt_Schematic.getAllSchematicPagesInfo().catch(() => []);
+	const currentPageRaw = await eda.dmt_Schematic.getCurrentSchematicPageInfo().catch(() => undefined);
+
+	if (options.loadAllPages && Array.isArray(pagesRaw) && pagesRaw.length > 1) {
+		for (const page of pagesRaw) {
+			if (page?.uuid && page.uuid !== currentPageRaw?.uuid) {
+				await eda.dmt_EditorControl.openDocument(page.uuid).catch(() => false);
+			}
+		}
+		if (currentPageRaw?.uuid) {
+			await eda.dmt_EditorControl.openDocument(currentPageRaw.uuid).catch(() => false);
+		}
+	}
+
+	const [allPageComponents, protel2Raw] = await Promise.all([
 		eda.sch_PrimitiveComponent.getAll(ESCH_PrimitiveComponentType.COMPONENT, true).catch(() => []),
 		eda.sch_Netlist.getNetlist(ESYS_NetlistType.PROTEL2).catch(() => ''),
 	]);
@@ -227,6 +247,10 @@ export async function extractActiveSchematic(): Promise<EdaSchematicSnapshot> {
 			...(props ? { otherProperty: { ...props } } : {}),
 			pins,
 		});
+	}
+
+	if (options.enrichLcsc !== false) {
+		await enrichComponentsWithLcsc(components);
 	}
 
 	return {

@@ -3,7 +3,7 @@
 	"uuid": "bd5f34e2cf8b4fe9881c85002aa9b200",
 	"displayName": "Litz 仿真器",
 	"description": "在嘉立创EDA专业版中运行 Litz 的固件级混合信号电路仿真",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"publisher": "RedElectricity",
 	"engines": {
 		"eda": "^3.2.0"
@@ -36,6 +36,11 @@
 						"id": "litz-run",
 						"title": "打开 Litz 仿真工作台",
 						"registerFn": "openSimulator"
+					},
+					{
+						"id": "litz-dock",
+						"title": "在底部面板停靠打开 Litz",
+						"registerFn": "openSimulatorPanel"
 					},
 					{
 						"id": "litz-sync",

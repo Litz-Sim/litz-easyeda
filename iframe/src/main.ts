@@ -14,6 +14,7 @@ import type { HealthReport } from '../../src/health';
 import type { MappedComponentSummary, UnmappedComponentSummary } from '../../src/mapper';
 import type { PartPackageSummary } from '../../src/partPackages';
 import type { RuntimeMode } from '../../src/python';
+import { LITZ_BUILTIN_CATALOG, suggestPinMap } from '../../src/catalog';
 
 interface EdaBus {
 	publish: (topic: string, message: unknown) => void;
@@ -32,6 +33,7 @@ function log(msg: string): void {
 	window.__litzLog?.(msg);
 }
 
+const dirtyPill = document.querySelector<HTMLButtonElement>('#dirty-pill')!;
 const solverPill = document.querySelector<HTMLSpanElement>('#solver-pill')!;
 const btnBoardsShortcut = document.querySelector<HTMLButtonElement>('#btn-boards-shortcut')!;
 const parasiticsToggle = document.querySelector<HTMLInputElement>('#parasitics')!;
@@ -111,8 +113,10 @@ const debugRegsEl = document.querySelector<HTMLPreElement>('#debug-regs')!;
 const debugDisasmEl = document.querySelector<HTMLPreElement>('#debug-disasm')!;
 
 const btnRunHealth = document.querySelector<HTMLButtonElement>('#btn-run-health')!;
+const btnRunHealthDrc = document.querySelector<HTMLButtonElement>('#btn-run-health-drc')!;
 const btnDcOp = document.querySelector<HTMLButtonElement>('#btn-dc-op')!;
 const btnSpiceDeck = document.querySelector<HTMLButtonElement>('#btn-spice-deck')!;
+const btnExportBom = document.querySelector<HTMLButtonElement>('#btn-export-bom')!;
 const parasiticSummaryEl = document.querySelector<HTMLSpanElement>('#parasitic-summary')!;
 const acDriveInput = document.querySelector<HTMLInputElement>('#ac-drive')!;
 const acProbeInput = document.querySelector<HTMLInputElement>('#ac-probe')!;
@@ -128,6 +132,7 @@ const healthContentEl = document.querySelector<HTMLDivElement>('#health-content'
 
 const mapperSummaryEl = document.querySelector<HTMLSpanElement>('#mapper-summary')!;
 const btnMapperSync = document.querySelector<HTMLButtonElement>('#btn-mapper-sync')!;
+const btnSyncAllPages = document.querySelector<HTMLButtonElement>('#btn-sync-all-pages')!;
 const btnMapperCustomParts = document.querySelector<HTMLButtonElement>('#btn-mapper-custom-parts')!;
 const mapperListEl = document.querySelector<HTMLDivElement>('#mapper-list')!;
 
@@ -142,11 +147,15 @@ const cpListEl = document.querySelector<HTMLDivElement>('#cp-list')!;
 const cpForm = document.querySelector<HTMLFormElement>('#cp-form')!;
 const cpKeyInput = document.querySelector<HTMLInputElement>('#cp-key')!;
 const cpTypeInput = document.querySelector<HTMLInputElement>('#cp-type')!;
+const cpTypePresets = document.querySelector<HTMLDataListElement>('#cp-type-presets')!;
 const cpKindSelect = document.querySelector<HTMLSelectElement>('#cp-kind')!;
 const cpFallbackSelect = document.querySelector<HTMLSelectElement>('#cp-fallback')!;
 const cpPinMapInput = document.querySelector<HTMLInputElement>('#cp-pinmap')!;
+const cpAutoPinmapBtn = document.querySelector<HTMLButtonElement>('#cp-auto-pinmap')!;
 const cpSpiceInput = document.querySelector<HTMLTextAreaElement>('#cp-spice')!;
 const cpNoteInput = document.querySelector<HTMLInputElement>('#cp-note')!;
+const cpHubUrlInput = document.querySelector<HTMLInputElement>('#cp-hub-url')!;
+const cpHubInstallBtn = document.querySelector<HTMLButtonElement>('#cp-hub-install')!;
 const cpResetBtn = document.querySelector<HTMLButtonElement>('#cp-reset-btn')!;
 
 const cliForm = document.querySelector<HTMLFormElement>('#cli-form')!;
@@ -214,6 +223,8 @@ let currentSelectedBoardId: string | null = null;
 let cachedCustomParts: CachedPartRule[] = [];
 let cachedPartPackages: PartPackageSummary[] = [];
 let selectedCustomPartKey = '';
+let latestUnmapped: UnmappedComponentSummary[] = [];
+let currentCustomTargetPins: Array<{ number: string; name: string }> = [];
 let latestBoardSlots: BoardSlotSummary[] = [];
 let activeCodeTarget: { boardId: string; kind: 'file' | 'asm'; name: string } | null = null;
 let codeDirty = false;
@@ -1897,8 +1908,9 @@ function parsePinMapText(raw: string): Record<string, string> | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function resetCustomPartForm(prefillKey = '', prefillNote = ''): void {
+function resetCustomPartForm(prefillKey = '', prefillNote = '', pins: Array<{ number: string; name: string }> = []): void {
 	selectedCustomPartKey = prefillKey;
+	currentCustomTargetPins = pins;
 	cpKeyInput.value = prefillKey;
 	cpTypeInput.value = '';
 	cpKindSelect.value = 'analog';
@@ -2001,14 +2013,16 @@ function renderCustomPartsList(): void {
 	}
 }
 
-function openCustomPartModal(prefill?: { key?: string; note?: string }): void {
+function openCustomPartModal(prefill?: { key?: string; note?: string; pins?: Array<{ number: string; name: string }> }): void {
 	cpModalEl.classList.add('open');
+	if (prefill?.pins)
+		currentCustomTargetPins = prefill.pins;
 	if (prefill?.key) {
 		const existing = cachedCustomParts.find(c => c.key === prefill.key.trim().toUpperCase());
 		if (existing)
 			loadCustomPartIntoForm(existing);
 		else
-			resetCustomPartForm(prefill.key, prefill.note ?? '');
+			resetCustomPartForm(prefill.key, prefill.note ?? '', prefill.pins ?? []);
 	}
 	lastCustomPartsRenderKey = '';
 	renderCustomPartsList();
@@ -2020,6 +2034,7 @@ function closeCustomPartModal(): void {
 
 // --- Mapper Tab (with dirty check) ---
 function renderMapper(mapped: MappedComponentSummary[], unmapped: UnmappedComponentSummary[], customCount: number): void {
+	latestUnmapped = unmapped;
 	badgeUnmappedEl.textContent = String(unmapped.length);
 	badgeUnmappedEl.className = `tab-badge ${unmapped.length > 0 ? 'warn' : ''}`;
 	mapperSummaryEl.textContent = `已映射 ${mapped.length} 个 · 未映射 ${unmapped.length} 个 · Custom Part ${customCount} 条`;
@@ -2042,7 +2057,7 @@ function renderMapper(mapped: MappedComponentSummary[], unmapped: UnmappedCompon
 		regBtn.addEventListener('click', () => {
 			const k = u.lcscPart || u.manufacturerPart || u.name;
 			sendCmd({ cmd: 'cross-probe', primitiveId: u.primitiveId });
-			openCustomPartModal({ key: k, note: `${u.designator} (${u.footprint || u.name})` });
+			openCustomPartModal({ key: k, note: `${u.designator} (${u.footprint || u.name})`, pins: u.pins });
 		});
 		head.appendChild(regBtn);
 		card.appendChild(head);
@@ -2228,10 +2243,24 @@ function boot(): void {
 	log(`UI mounted · hasBus=${Boolean(eda?.sys_MessageBus)}`);
 	setStatus('连接仿真引擎…');
 
+	cpTypePresets.innerHTML = LITZ_BUILTIN_CATALOG
+		.map(c => `<option value="${c.type}" label="${c.name} · ${c.description}"></option>`)
+		.join('');
+
 	eda?.sys_MessageBus?.subscribe('litz:sim-state', (msg: unknown) => {
 		if (!msg)
 			return;
 		applyState(msg as SimStatePayload);
+	});
+
+	eda?.sys_MessageBus?.subscribe('litz:schematic-dirty', () => {
+		dirtyPill.style.display = 'inline-flex';
+	});
+
+	eda?.sys_MessageBus?.subscribe('litz:canvas-selection', (msg: unknown) => {
+		const sel = msg as { count?: number; designator?: string; net?: string };
+		if (sel?.designator)
+			log(`画布选中: ${sel.designator}${sel.net ? ` (${sel.net})` : ''}`);
 	});
 
 	eda?.sys_MessageBus?.subscribe('litz:open-modal', (msg: unknown) => {
@@ -2282,9 +2311,20 @@ resetBtn.addEventListener('click', () => {
 	sendCmd({ cmd: 'reset' });
 });
 audioBtn.addEventListener('click', () => sendCmd({ cmd: 'toggle-audio' }));
+dirtyPill.addEventListener('click', () => {
+	dirtyPill.style.display = 'none';
+	sendCmd({ cmd: 'sync-schematic' });
+});
 btnBoardsShortcut.addEventListener('click', () => switchTab('boards'));
 btnOpenCustomParts.addEventListener('click', () => openCustomPartModal());
-btnMapperSync.addEventListener('click', () => sendCmd({ cmd: 'sync-schematic' }));
+btnMapperSync.addEventListener('click', () => {
+	dirtyPill.style.display = 'none';
+	sendCmd({ cmd: 'sync-schematic' });
+});
+btnSyncAllPages.addEventListener('click', () => {
+	dirtyPill.style.display = 'none';
+	sendCmd({ cmd: 'sync-all-pages' });
+});
 btnMapperCustomParts.addEventListener('click', () => openCustomPartModal());
 
 // Top Menubar
@@ -2316,8 +2356,16 @@ document.querySelectorAll<HTMLButtonElement>('[data-menu-action]').forEach((btn)
 		const act = btn.dataset.menuAction;
 		closeAllMenus();
 		const actions: Record<string, () => void> = {
-			'sync-schematic': () => sendCmd({ cmd: 'sync-schematic' }),
+			'sync-schematic': () => {
+				dirtyPill.style.display = 'none';
+				sendCmd({ cmd: 'sync-schematic' });
+			},
+			'sync-all-pages': () => {
+				dirtyPill.style.display = 'none';
+				sendCmd({ cmd: 'sync-all-pages' });
+			},
 			'export-proj': () => sendCmd({ cmd: 'export-litz-project' }),
+			'export-bom-report': () => sendCmd({ cmd: 'export-bom-report' }),
 			'export-csv': () => sendCmd({ cmd: 'export-csv' }),
 			'export-vcd': () => sendCmd({ cmd: 'export-vcd' }),
 			'export-wav': () => sendCmd({ cmd: 'export-wav' }),
@@ -2392,8 +2440,10 @@ debugMemBtn.addEventListener('click', () => {
 });
 
 btnRunHealth.addEventListener('click', () => sendCmd({ cmd: 'run-health' }));
+btnRunHealthDrc.addEventListener('click', () => sendCmd({ cmd: 'run-health-drc' }));
 btnDcOp.addEventListener('click', () => sendCmd({ cmd: 'highlight-dc-op', enabled: !dcOpHighlighted }));
 btnSpiceDeck.addEventListener('click', () => sendCmd({ cmd: 'get-spice-deck' }));
+btnExportBom.addEventListener('click', () => sendCmd({ cmd: 'export-bom-report' }));
 
 function parseSweepEndpoint(raw: string): { part: string; pin: string } | null {
 	const s = raw.trim();
@@ -2460,6 +2510,37 @@ cpNewBtn.addEventListener('click', () => {
 	cpKeyInput.focus();
 });
 cpResetBtn.addEventListener('click', () => resetCustomPartForm());
+
+cpAutoPinmapBtn.addEventListener('click', () => {
+	const keyUpper = cpKeyInput.value.trim().toUpperCase();
+	const matchedUnmapped = latestUnmapped.find(u =>
+		u.lcscPart.toUpperCase() === keyUpper
+		|| u.manufacturerPart.toUpperCase() === keyUpper
+		|| u.name.toUpperCase() === keyUpper,
+	);
+	const pins = currentCustomTargetPins.length > 0 ? currentCustomTargetPins : (matchedUnmapped?.pins ?? []);
+	if (pins.length === 0) {
+		setStatus('请先从「器件映射」点击未映射器件的「注册为 Custom Part」，以获取引脚列表', true);
+		return;
+	}
+	const suggested = suggestPinMap(cpTypeInput.value.trim(), pins);
+	const formatted = formatPinMapText(suggested);
+	if (!formatted) {
+		setStatus('未能自动匹配到引脚，请确认器件类型或手动填写', true);
+		return;
+	}
+	cpPinMapInput.value = formatted;
+	setStatus(`已自动匹配 ${Object.keys(suggested).length} 个引脚`);
+});
+
+cpHubInstallBtn.addEventListener('click', () => {
+	const url = cpHubUrlInput.value.trim();
+	if (!url) {
+		setStatus('请输入 Litz Hub Part 包 .zip URL', true);
+		return;
+	}
+	sendCmd({ cmd: 'install-hub-part', url });
+});
 
 cpForm.addEventListener('submit', (e) => {
 	e.preventDefault();

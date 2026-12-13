@@ -1,7 +1,7 @@
 /**
- * Read-only PCB trace geometry reader for lumped parasitic extraction.
- * Uses EasyEDA Pro PCB APIs (`dmt_Pcb`, `pcb_PrimitiveLine`) without modifying
- * any PCB layout primitives.
+ * Read-only PCB trace & via geometry reader for lumped parasitic extraction.
+ * Uses EasyEDA Pro PCB APIs (`dmt_Pcb`, `pcb_PrimitiveLine`, `pcb_PrimitiveVia`)
+ * without modifying any PCB layout primitives.
  */
 
 export interface PcbTraceSegment {
@@ -14,12 +14,20 @@ export interface PcbTraceSegment {
 	widthMm: number;
 }
 
+export interface PcbViaInfo {
+	primitiveId: string;
+	net: string;
+	holeDiameterMm: number;
+	diameterMm: number;
+}
+
 export interface PcbNetGeometry {
 	net: string;
 	totalLengthMm: number;
 	avgWidthMm: number;
 	minWidthMm: number;
 	segmentCount: number;
+	viaCount: number;
 	layers: string[];
 }
 
@@ -28,19 +36,33 @@ export interface PcbGeometrySnapshot {
 	pcbName?: string;
 	nets: PcbNetGeometry[];
 	segments: PcbTraceSegment[];
+	vias: PcbViaInfo[];
 	extractedAt: number;
 }
 
 const MIL_TO_MM = 0.0254;
 
-export function aggregateTraceSegments(segments: PcbTraceSegment[]): PcbNetGeometry[] {
+export function aggregateTraceSegments(
+	segments: PcbTraceSegment[],
+	vias: PcbViaInfo[] = [],
+): PcbNetGeometry[] {
 	const byNet = new Map<string, PcbTraceSegment[]>();
+	const viasByNet = new Map<string, number>();
+
 	for (const seg of segments) {
 		if (!seg.net || seg.lengthMm <= 0)
 			continue;
 		const list = byNet.get(seg.net) ?? [];
 		list.push(seg);
 		byNet.set(seg.net, list);
+	}
+
+	for (const via of vias) {
+		if (!via.net)
+			continue;
+		viasByNet.set(via.net, (viasByNet.get(via.net) ?? 0) + 1);
+		if (!byNet.has(via.net))
+			byNet.set(via.net, []);
 	}
 
 	const result: PcbNetGeometry[] = [];
@@ -63,6 +85,7 @@ export function aggregateTraceSegments(segments: PcbTraceSegment[]): PcbNetGeome
 			avgWidthMm: totalLengthMm > 0 ? weightedWidth / totalLengthMm : 0.25,
 			minWidthMm: Number.isFinite(minWidthMm) ? minWidthMm : 0.25,
 			segmentCount: list.length,
+			viaCount: viasByNet.get(net) ?? 0,
 			layers: [...layers],
 		});
 	}
@@ -71,8 +94,11 @@ export function aggregateTraceSegments(segments: PcbTraceSegment[]): PcbNetGeome
 }
 
 export async function extractPcbTraceGeometry(): Promise<PcbGeometrySnapshot> {
-	const pcbInfo = await eda.dmt_Pcb.getCurrentPcbInfo().catch(() => undefined);
-	const rawLines = await eda.pcb_PrimitiveLine.getAll().catch(() => []);
+	const [pcbInfo, rawLines, rawVias] = await Promise.all([
+		eda.dmt_Pcb.getCurrentPcbInfo().catch(() => undefined),
+		eda.pcb_PrimitiveLine.getAll().catch(() => []),
+		eda.pcb_PrimitiveVia?.getAll?.().catch(() => []) ?? Promise.resolve([]),
+	]);
 
 	const segments: PcbTraceSegment[] = [];
 	for (const line of rawLines ?? []) {
@@ -102,10 +128,27 @@ export async function extractPcbTraceGeometry(): Promise<PcbGeometrySnapshot> {
 		});
 	}
 
+	const vias: PcbViaInfo[] = [];
+	for (const via of rawVias ?? []) {
+		const net = String((via as unknown as { getState_Net?: () => string }).getState_Net?.() ?? '').trim();
+		if (!net)
+			continue;
+		const primitiveId = String((via as unknown as { getState_PrimitiveId?: () => string }).getState_PrimitiveId?.() ?? '');
+		const holeMil = Number((via as unknown as { getState_HoleDiameter?: () => number }).getState_HoleDiameter?.() ?? 12);
+		const diamMil = Number((via as unknown as { getState_Diameter?: () => number }).getState_Diameter?.() ?? 24);
+		vias.push({
+			primitiveId,
+			net,
+			holeDiameterMm: holeMil * MIL_TO_MM,
+			diameterMm: diamMil * MIL_TO_MM,
+		});
+	}
+
 	return {
 		...(pcbInfo ? { pcbUuid: pcbInfo.uuid, pcbName: pcbInfo.name } : {}),
-		nets: aggregateTraceSegments(segments),
+		nets: aggregateTraceSegments(segments, vias),
 		segments,
+		vias,
 		extractedAt: Date.now(),
 	};
 }

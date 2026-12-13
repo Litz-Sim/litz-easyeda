@@ -21,6 +21,8 @@ const SIMULATOR_WIDTH = 980;
 const SIMULATOR_HEIGHT = 720;
 
 let busBound = false;
+let eventsBound = false;
+let selectionDebounce: ReturnType<typeof setTimeout> | null = null;
 
 function ensureMessageBus(): void {
 	if (busBound)
@@ -32,14 +34,94 @@ function ensureMessageBus(): void {
 	});
 }
 
+function ensureEditorEvents(): void {
+	if (eventsBound)
+		return;
+	eventsBound = true;
+
+	try {
+		const schListenerId = 'litz-sch-mouse-watcher';
+		if (eda.sch_Event && !eda.sch_Event.isEventListenerAlreadyExist?.(schListenerId)) {
+			eda.sch_Event.addMouseEventListener(schListenerId, 'all', () => {
+				if (selectionDebounce)
+					clearTimeout(selectionDebounce);
+				selectionDebounce = setTimeout(() => {
+					void (async () => {
+						const ids = await eda.sch_SelectControl.getAllSelectedPrimitives_PrimitiveId().catch(() => []);
+						if (!ids || ids.length === 0)
+							return;
+						const comp = await eda.sch_PrimitiveComponent.get(ids[0]).catch(() => undefined);
+						const designator = comp?.getState_Designator?.()?.trim() ?? '';
+						if (designator) {
+							eda.sys_MessageBus.publish('litz:canvas-selection', {
+								primitiveId: ids[0],
+								designator,
+							});
+						}
+					})();
+				}, 180);
+			}, false);
+		}
+	}
+	catch {
+		// Graceful fallback on older EDA versions
+	}
+
+	try {
+		const tabListenerId = 'litz-tab-watcher';
+		if (eda.dmt_Event && !eda.dmt_Event.isEventListenerAlreadyExist?.(tabListenerId)) {
+			eda.dmt_Event.addEditorTabEventListener(tabListenerId, 'all', () => {
+				eda.sys_MessageBus.publish('litz:schematic-dirty', { at: Date.now() });
+			}, false);
+		}
+	}
+	catch {
+		// Graceful fallback on older EDA versions
+	}
+}
+
 // eslint-disable-next-line unused-imports/no-unused-vars
 export function activate(status?: 'onStartupFinished', arg?: string): void {
 	ensureMessageBus();
+	ensureEditorEvents();
 }
 
 export function openSimulator(): void {
 	ensureMessageBus();
+	ensureEditorEvents();
 	eda.sys_IFrame.openIFrame('/iframe/index.html', SIMULATOR_WIDTH, SIMULATOR_HEIGHT);
+}
+
+export function openSimulatorPanel(): void {
+	ensureMessageBus();
+	ensureEditorEvents();
+	const panelApi = eda.sys_IFrame as unknown as {
+		openIFrameToPanel?: (
+			id: string,
+			html: string,
+			pos: ESYS_PanelPosition,
+			tab: ESYS_PanelTab,
+			props?: { title?: string; closeButton?: boolean },
+		) => Promise<boolean>;
+	};
+	if (typeof panelApi.openIFrameToPanel === 'function') {
+		void panelApi.openIFrameToPanel(
+			'litz-studio-panel',
+			'/iframe/index.html',
+			ESYS_PanelPosition.BOTTOM,
+			'litz-studio' as unknown as ESYS_PanelTab,
+			{ title: 'Litz 仿真器', closeButton: true },
+		).then((ok) => {
+			if (!ok)
+				openSimulator();
+		}).catch(() => {
+			openSimulator();
+		});
+	}
+	else {
+		eda.sys_Message.showToastMessage('当前 EDA 版本暂不支持底部停靠面板，已使用弹窗打开', ESYS_ToastMessageType.INFO, 3);
+		openSimulator();
+	}
 }
 
 export function openCustomParts(): void {

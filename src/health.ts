@@ -1,6 +1,6 @@
 /**
- * Electrical stress, thermal overload, Power Integrity (PI), and Signal
- * Integrity (SI) diagnostics with one-click schematic write-back actions.
+ * Electrical stress, thermal overload, Power Integrity (PI), Signal Integrity (SI),
+ * and native EasyEDA DRC diagnostics with one-click schematic write-back actions.
  */
 import type { ProbeRecord, Session } from '@litz-sim/litz';
 import type { LitzMappingResult, MappedComponentSummary } from './mapper.ts';
@@ -16,7 +16,7 @@ export interface SchematicWritebackAction {
 
 export interface HealthDiagnostic {
 	id: string;
-	category: 'stress' | 'pi' | 'si' | 'conflict';
+	category: 'stress' | 'pi' | 'si' | 'conflict' | 'drc';
 	severity: DiagnosticSeverity;
 	title: string;
 	detail: string;
@@ -64,8 +64,9 @@ export function analyzeCircuitHealth(
 	session: Session,
 	mapping: LitzMappingResult | null,
 	probes: ProbeRecord[] = [],
+	extraDiagnostics: HealthDiagnostic[] = [],
 ): HealthReport {
-	const diagnostics: HealthDiagnostic[] = [];
+	const diagnostics: HealthDiagnostic[] = [...extraDiagnostics];
 	const readings: MultimeterReading[] = [];
 
 	// 1. Electrical conflicts from Litz kernel
@@ -261,4 +262,53 @@ export function analyzeCircuitHealth(
 		diagnostics,
 		readings,
 	};
+}
+
+/**
+ * Collect native EasyEDA Pro schematic & PCB DRC errors/warnings and convert them
+ * into unified `HealthDiagnostic` items.
+ */
+export async function collectNativeDrcDiagnostics(): Promise<HealthDiagnostic[]> {
+	const out: HealthDiagnostic[] = [];
+	if (typeof eda === 'undefined')
+		return out;
+
+	const flattenDrc = (raw: unknown, sourceLabel: string): void => {
+		if (!Array.isArray(raw))
+			return;
+		const visit = (node: unknown): void => {
+			if (!node || typeof node !== 'object')
+				return;
+			const obj = node as Record<string, unknown>;
+			if (Array.isArray(obj.children) && obj.children.length > 0) {
+				for (const c of obj.children)
+					visit(c);
+				return;
+			}
+			const msg = String(obj.errorInfo ?? obj.message ?? obj.name ?? obj.ruleName ?? '').trim();
+			if (!msg)
+				return;
+			const rawType = String(obj.type ?? obj.level ?? 'warn').toLowerCase();
+			const severity: DiagnosticSeverity = rawType.includes('error') || rawType.includes('fatal')
+				? 'error'
+				: 'warn';
+			out.push({
+				id: `drc-${sourceLabel}-${out.length + 1}`,
+				category: 'drc',
+				severity,
+				title: `${sourceLabel} DRC: ${String(obj.ruleName ?? obj.errorType ?? '规则检查')}`,
+				detail: msg,
+			});
+		};
+		for (const item of raw)
+			visit(item);
+	};
+
+	const [schDrc, pcbDrc] = await Promise.all([
+		eda.sch_Drc?.check?.(true, false, true).catch(() => []) ?? Promise.resolve([]),
+		eda.pcb_Drc?.check?.(true, false, true).catch(() => []) ?? Promise.resolve([]),
+	]);
+	flattenDrc(schDrc, '原理图');
+	flattenDrc(pcbDrc, 'PCB');
+	return out;
 }

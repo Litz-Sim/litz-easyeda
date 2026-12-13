@@ -11,6 +11,7 @@ import {
 	importPartCacheJson,
 	savePartCacheRule,
 } from '../src/cache.ts';
+import { searchLitzCatalog, suggestPinMap } from '../src/catalog.ts';
 import { buildLitzToml, buildScopeCsv, encodeWavPcm16 } from '../src/engine.ts';
 import { analyzeCircuitHealth } from '../src/health.ts';
 import {
@@ -23,6 +24,7 @@ import { dispatchMcpTool } from '../src/mcpBridge.ts';
 import { estimateTraceRLC, injectPcbParasitics } from '../src/parasitics.ts';
 import { collectPackageManifests, collectPackageSpiceMap, installPartPackageFromBase64, removePartPackage } from '../src/partPackages.ts';
 import { aggregateTraceSegments } from '../src/pcb.ts';
+import { buildBomReviewMarkdown, buildBomReviewRows } from '../src/report.ts';
 import { classifyNetName, parseProtel2Netlist } from '../src/schematic.ts';
 import { buildSpiceManifest, createFallbackStubSpice, extractManifestSpiceLibrary, parseSpiceSubcircuits } from '../src/spice.ts';
 
@@ -361,4 +363,107 @@ test('custom SPICE part packages emit declarative backend = "spice" manifest bun
 	finally {
 		await removePartPackage('amp-pkg');
 	}
+});
+
+test('catalog search and intelligent pin-map suggestion match common aliases', () => {
+	const opamps = searchLitzCatalog('opamp');
+	assert.ok(opamps.some(item => item.type === 'litz-opamp'));
+
+	const pinMap = suggestPinMap('litz-opamp', [
+		{ number: '1', name: 'OUT' },
+		{ number: '2', name: 'IN-' },
+		{ number: '3', name: 'IN+' },
+		{ number: '4', name: 'VSS' },
+		{ number: '8', name: 'VDD' },
+	]);
+	assert.deepEqual(pinMap, {
+		1: 'OUT',
+		2: 'IN-',
+		3: 'IN+',
+		4: 'V-',
+		8: 'V+',
+	});
+});
+
+test('PCB via parasitic RLC contribution increases R/L/C and propagates to aggregateTraceSegments', () => {
+	const base = estimateTraceRLC(20, 0.254, 1, 0);
+	const withVias = estimateTraceRLC(20, 0.254, 1, 4);
+	assert.ok(withVias.rOhms > base.rOhms);
+	assert.ok(withVias.lNh > base.lNh);
+	assert.ok(withVias.cPf > base.cPf);
+
+	const nets = aggregateTraceSegments(
+		[{ primitiveId: 't1', net: 'CLK', layer: 'TOP', lengthMil: 500, lengthMm: 12.7, widthMil: 10, widthMm: 0.254 }],
+		[
+			{ primitiveId: 'v1', net: 'CLK', holeDiameterMm: 0.3, diameterMm: 0.6 },
+			{ primitiveId: 'v2', net: 'CLK', holeDiameterMm: 0.3, diameterMm: 0.6 },
+		],
+	);
+	assert.equal(nets.length, 1);
+	assert.equal(nets[0].viaCount, 2);
+});
+
+test('BOM review report merges health diagnostics, extra DRC, and derating ratios', () => {
+	const snapshot = {
+		pages: [{ uuid: 'p1', name: 'Main' }],
+		extractedAt: Date.now(),
+		nets: [],
+		components: [
+			{
+				primitiveId: 'r1',
+				designator: 'R1',
+				name: 'Resistor',
+				value: '100',
+				manufacturerPart: 'RC0603FR-07100RL',
+				lcscPart: 'C22775',
+				footprint: '0603',
+				litzPart: '',
+				pins: [
+					{ number: '1', name: '1', net: 'VCC' },
+					{ number: '2', name: '2', net: 'GND' },
+				],
+			},
+			{
+				primitiveId: 'u2',
+				designator: 'U2',
+				name: 'CustomASIC',
+				value: '',
+				manufacturerPart: 'ASIC-1',
+				lcscPart: 'C999999',
+				footprint: 'QFN-16',
+				litzPart: '',
+				pins: [{ number: '1', name: 'VDD', net: 'VCC' }],
+			},
+		],
+	};
+	clearMemoryPartCache();
+	const mapping = mapSchematicToLitz(snapshot);
+	const mockSession = {
+		conflicts: () => [],
+		fidelityOp: () => ({ parts: { R1: { 1: 3.3, 2: 0 } }, nodes: {} }),
+		partCurrent: (id: string) => (id === 'R1' ? 0.0033 : null),
+		partVoltage: () => null,
+	} as unknown as Session;
+
+	const report = analyzeCircuitHealth(mockSession, mapping, [], [
+		{
+			id: 'drc-test-1',
+			severity: 'warn',
+			category: 'drc',
+			title: 'EDA DRC 警告',
+			detail: '测试原生 DRC 合并',
+			primitiveId: 'r1',
+		},
+	]);
+	assert.ok(report.diagnostics.some(d => d.category === 'drc' && d.id === 'drc-test-1'));
+
+	const rows = buildBomReviewRows(snapshot, mapping, report);
+	assert.equal(rows.length, 2);
+	assert.equal(rows[0].status, 'WARN');
+	assert.equal(rows[1].status, 'UNMAPPED');
+
+	const md = buildBomReviewMarkdown(snapshot, mapping, report);
+	assert.ok(md.includes('# Litz 仿真应力与 BOM 评审报告'));
+	assert.ok(md.includes('C22775'));
+	assert.ok(md.includes('drc') || md.includes('EDA DRC 警告'));
 });
