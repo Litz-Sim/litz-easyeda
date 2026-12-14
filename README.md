@@ -29,11 +29,11 @@
 
 ## ✨ 核心特性
 
-- **0-MCU 与 MCU 联合仿真**：纯模拟/数字电路（如 NE555 振荡器、RC 滤波）无需固件即可直接运行；原理图包含 MCU 时自动识别开发板并支持导入 `.bin` / `.elf` / `.uf2` 固件。
-- **原生原理图网表提取**：通过 `eda.sch_PrimitiveComponent` 与 `eda.sch_Netlist.getNetlist('PROTEL2')` 实时解析器件属性与网络拓扑，支持第三代 `.eprj3` 工程格式。
-- **属性映射与画布排错**：支持通过器件自定义属性 `Litz Part` 精确绑定仿真模型，内置「高亮未映射器件」与「绑定选中器件 Litz Part...」原生交互弹窗。
-- **内置示波器与串口浮窗**：在 EDA 内部展示紧凑仿真面板，提供实时节点波形采样、LED 亮灭状态同步以及 UART 串口输出。
-- **兼容桌面端 V8 环境**：仿真核心 `litz_wasm.wasm` 采用纯 Rust 实现，不依赖外部 C++ 运行时或实验性 Wasm 特性，可在立创 EDA 桌面端稳定加载。
+- **0-MCU 与多板联合仿真**：纯模拟/数字电路（如 NE555、RC 滤波）无需固件即可运行；含 MCU 时自动识别多块开发板并支持 `.bin` / `.elf` / `.uf2` 固件及内置 MicroPython / CircuitPython / 8051 ASM 在线编辑。
+- **多页原理图与原生网表提取**：通过 `eda.sch_PrimitiveComponent`、`eda.lib_Device.getByLcscIds` 与 `eda.sch_Netlist.getNetlist('PROTEL2')` 实时解析器件属性与网络拓扑，支持 `.eprj3` 多页全量扫描与画布变更/选中事件同步。
+- **Custom Part 与 Litz Hub 器件生态**：支持 `Litz Part` 属性绑定、引脚别名智能匹配（`suggestPinMap`）、SPICE `.SUBCKT` 自定义模型、`.zip` 器件包导入及 Litz Hub 在线安装。
+- **PCB 寄生与健康诊断 / BOM 评审**：从 PCB 只读提取走线与过孔寄生 RLC 并对比参考波形，联合 `sch_Drc` / `pcb_Drc` 原生检查与电气应力分析，一键导出 Markdown BOM 仿真评审报告。
+- **工作台与 MCP / CLI 桥接**：支持浮窗或底部停靠面板打开 Litz Studio（示波器、T1/T2 游标、协议解码、Bode 图、串口绘图仪、屏幕触摸），并支持连接本地 MCP 中继与 `litz connect editor`。
 
 ---
 
@@ -78,21 +78,25 @@
 
 ### 方法一：安装预编译 `.eext` 扩展包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.3.1.eext`）。
+1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.6.0.eext`）。
 2. 打开 **嘉立创 EDA 专业版**（`v3.2+` / `v4.x`），确保已登录账号（EDA 扩展宿主需要有效登录会话）。
 3. 进入 **扩展管理器 -> 本地安装**，选择下载的 `.eext` 文件完成导入。
 
 ### 菜单功能说明
 
-打开任意原理图文档后，顶部菜单栏会出现 **Litz** 菜单：
+打开任意原理图文档后，顶部菜单栏的 **Litz** 二级菜单提供以下入口：
 
 | 菜单项 | 说明 |
 | :--- | :--- |
-| **运行仿真 (示波器与串口)** | 打开仿真监控浮窗，同步当前原理图并启动/观测波形与串口输出。 |
+| **打开 Litz 仿真工作台** | 以独立工作台浮窗打开 Litz Studio（示波器、串口、多板代码、健康诊断、器件映射等）。 |
+| **在底部面板停靠打开 Litz** | 将 Litz Studio 停靠在 EDA 底部面板中运行（不支持停靠的旧版客户端自动回退为浮窗）。 |
+| **同步多页原理图** | 手动将当前/多页原理图与网表重新同步至仿真引擎。 |
 | **绑定选中器件 Litz Part...** | 为当前选中的原理图元件写入或清除自定义属性 `Litz Part`。 |
-| **高亮未映射器件** | 扫描当前原理图，并在画布中自动选中尚未映射到 Litz 模型的元件。 |
-| **导入固件 (.bin/.elf/.uf2)...** | 打开原生文件选择器，为原理图中的 MCU 载入编译后的固件文件。 |
-| **同步原理图** | 手动将最新原理图修改重新同步至仿真引擎。 |
+| **管理 Custom Part...** | 打开 Litz Custom Part 弹窗，管理 LCSC 映射、SPICE `.SUBCKT`、`.zip` 器件包与 Litz Hub 安装。 |
+| **交叉探测未映射器件** | 扫描当前原理图，在画布中高亮并缩放定位尚未映射到 Litz 模型的元件。 |
+| **运行电气应力与 PI/SI 健康检查** | 运行电路健康检查、压降/功耗与过流诊断，并在画布上交叉标出异常器件。 |
+| **连接本地 MCP 中继 (4193)...** | 连接到 `@litz-sim/litz_easyeda_mcp` 本地 WebSocket 中继（默认 `ws://127.0.0.1:4193/ws`）。 |
+| **连接 Litz CLI (connect editor)...** | 连接到 `litz connect editor`（默认 `ws://127.0.0.1:4190`），支持远程编译推送固件。 |
 | **关于 Litz...** | 查看扩展版本与引擎信息。 |
 
 ---
@@ -123,38 +127,57 @@
 
 ```bash
 # 安装依赖
-npm ci
+pnpm install
 
 # 类型检查、代码规范检查与自动化测试
-npx tsc --noEmit
-npm run lint
-npm test
+pnpm exec tsc --noEmit
+pnpm run lint
+pnpm test
 
 # 构建并打包为 .eext 扩展包（输出至 build/dist/）
-npm run build
+pnpm run build
 ```
 
 ### 目录结构
 
 ```text
 litz_easyeda/
-├── .github/workflows/    # GitHub Actions CI 与自动 Release 流水线
-├── build/                # 扩展打包脚本与产物输出目录 (build/dist/*.eext)
-├── config/               # esbuild 生产构建配置
-├── examples/             # 3 个第三代 .eprj3 示例工程及配套固件
-├── iframe/               # 仿真监控浮窗页面与纯 Rust Wasm 运行时资源
-├── images/               # 扩展图标 (logo.png)
-├── locales/              # 多语言本地化资源
+├── .github/workflows/        # GitHub Actions CI、MCP 检查与自动 Release 流水线
+├── assets/                   # 内置示例固件与脚本资源
+├── build/                    # 扩展打包脚本与产物输出目录 (build/dist/*.eext)
+├── config/                   # esbuild 生产构建配置
+├── examples/                 # 3 个第三代 .eprj3 示例工程及配套固件
+├── iframe/                   # Litz Studio 前端页面（src/index.html + main.ts）与内联构建产物
+├── images/                   # 扩展图标 (logo.png)
+├── locales/                  # 多语言本地化资源
+├── packages/
+│   └── litz_easyeda_mcp/     # 本地 MCP Server 与 WebSocket 中继包
 ├── src/
-│   ├── index.ts          # 扩展入口，注册菜单与宿主交互逻辑
-│   ├── schematic.ts      # 原理图器件与 PROTEL2 网表提取
-│   ├── mapper.ts         # 器件映射规则与 Diagram JSON 构建
-│   └── engine.ts         # 宿主与仿真浮窗通信桥接
+│   ├── index.ts              # 扩展入口、菜单注册、底部停靠面板与编辑器事件监听
+│   ├── engine.ts             # 仿真会话调度、多板固件/脚本管理、协议解码与导出
+│   ├── schematic.ts          # 多页原理图器件与 PROTEL2 网表提取
+│   ├── mapper.ts             # 器件自动映射规则与 Diagram JSON 构建
+│   ├── catalog.ts            # 内置 Litz 目录、引脚别名智能匹配、LCSC 补全与 Litz Hub
+│   ├── cache.ts              # Custom Part 本地缓存与规则导入导出
+│   ├── partPackages.ts       # .zip 器件包安装与清单管理
+│   ├── spice.ts              # SPICE .SUBCKT 解析与声明式 manifest 生成
+│   ├── boardManager.ts       # 多板固件槽位与芯片运行时管理
+│   ├── python.ts             # MicroPython / CircuitPython 挂载与脚本模板
+│   ├── pcb.ts                # PCB 走线与过孔几何提取
+│   ├── parasitics.ts         # 集中 RLC 寄生计算与网络注入
+│   ├── health.ts             # 电气应力、PI/SI 诊断与原生 DRC 合并
+│   ├── report.ts             # Markdown BOM 仿真应力评审报告生成
+│   ├── writeback.ts          # 画布交叉探测高亮与参数回写
+│   ├── mcpBridge.ts          # MCP 工具路由与原理图读写/仿真控制
+│   ├── editorLink.ts         # WebSocket CLI / MCP Bridge 客户端
+│   ├── studioPrefs.ts        # 工作台偏好设置持久化
+│   └── attachUrl.ts          # 连接地址与 Token 解析
 ├── tests/
-│   └── mapper.test.ts    # 网表映射与异常场景单元测试
-├── CHANGELOG.md          # 版本更新记录
-├── extension.json        # EasyEDA Pro 扩展清单
-└── package.json          # 依赖与构建脚本配置
+│   ├── mapper.test.ts        # 网表映射与异常场景单元测试
+│   └── advanced.test.ts      # 寄生、健康诊断、SPICE 包、Catalog 与 BOM 报告测试
+├── CHANGELOG.md              # 版本更新记录
+├── extension.json            # EasyEDA Pro 扩展清单与菜单定义
+└── package.json              # 依赖与构建脚本配置
 ```
 
 ---
