@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+  simple-git-hooks: false
+minimumReleaseAgeExclude:
+  - '@litz-sim/litz@0.17.0'

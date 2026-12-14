@@ -339,17 +339,27 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 		const v = Number.parseFloat(comp.value);
 		return { type: 'litz-battery', kind: 'analog', source: 'rule', attrs: { voltage: Number.isFinite(v) && v > 0 ? v : 3.7 } };
 	}
-	if (hay.includes('LM358') || hay.includes('TL072') || hay.includes('OPAMP') || hay.includes('OPA'))
+	if (hay.includes('LM358'))
+		return { type: 'litz-lm358', kind: 'analog', source: 'rule' };
+	if (hay.includes('TL072') || hay.includes('OPAMP') || hay.includes('OPA'))
 		return { type: 'litz-opamp', kind: 'analog', source: 'rule' };
-	if (hay.includes('AMS1117') || hay.includes('7805') || hay.includes('ME6211') || hay.includes('XC6206') || hay.includes('LDO'))
+	if (hay.includes('AMS1117-3.3') || hay.includes('AMS1117-3V3') || hay.includes('AMS1117'))
+		return { type: 'litz-ams1117-3v3', kind: 'analog', source: 'rule' };
+	if (hay.includes('7805'))
+		return { type: 'litz-7805', kind: 'analog', source: 'rule' };
+	if (hay.includes('ME6211') || hay.includes('XC6206') || hay.includes('LM317') || hay.includes('LDO'))
 		return { type: 'litz-voltage-regulator', kind: 'analog', source: 'rule' };
+	if (hay.includes('PMOS') || hay.includes('AO3401') || hay.includes('SI2301'))
+		return { type: 'litz-pmos', kind: 'analog', source: 'rule' };
 	if (hay.includes('MOSFET') || hay.includes('NMOS') || hay.includes('IRF') || hay.includes('2N7002'))
 		return { type: 'litz-nmos', kind: 'analog', source: 'rule' };
-	if (hay.includes('PMOS') || hay.includes('AO3401'))
-		return { type: 'litz-pmos', kind: 'analog', source: 'rule' };
+	if (hay.includes('2N3904'))
+		return { type: 'litz-bjt-2n3904', kind: 'analog', source: 'rule' };
+	if (hay.includes('2N3906'))
+		return { type: 'litz-bjt-2n3906', kind: 'analog', source: 'rule' };
 	if (hay.includes('NPN') || hay.includes('2N2222') || hay.includes('S8050') || hay.includes('BC547'))
 		return { type: 'litz-npn', kind: 'analog', source: 'rule' };
-	if (hay.includes('PNP') || hay.includes('S8550') || hay.includes('2N3906'))
+	if (hay.includes('PNP') || hay.includes('S8550'))
 		return { type: 'litz-pnp', kind: 'analog', source: 'rule' };
 
 	// Displays & Peripherals
@@ -367,6 +377,10 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 		return { type: 'litz-74hc164', kind: 'io', source: 'rule' };
 	if (hay.includes('74HC595'))
 		return { type: 'litz-74hc595', kind: 'io', source: 'rule' };
+	if (hay.includes('74HC74'))
+		return { type: 'litz-74hc74', kind: 'io', source: 'rule' };
+	if (hay.includes('74HC245'))
+		return { type: 'litz-74hc245', kind: 'io', source: 'rule' };
 	if (hay.includes('BMP280'))
 		return { type: 'litz-bmp280', kind: 'io', source: 'rule' };
 	if (hay.includes('MPU6050'))
@@ -412,9 +426,21 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 			passiveMeta: extractPassiveMeta(comp, parsed.farads),
 		};
 	}
+	if (/^F\d+/i.test(comp.designator) || hay.includes('FUSE') || hay.includes('PPTC'))
+		return { type: 'litz-fuse', kind: 'analog', source: 'rule', attrs: { rating: comp.value?.trim() || '500mA' } };
+	if (/^T\d+/i.test(comp.designator) || hay.includes('TRANSFORMER') || hay.includes('XFMR'))
+		return { type: 'litz-transformer', kind: 'analog', source: 'rule', attrs: { ratio: 1.0 } };
+	if (hay.includes('BRIDGE') || hay.includes('MB6S') || hay.includes('MB10F') || hay.includes('DB107') || hay.includes('KBP'))
+		return { type: 'litz-bridge-rectifier', kind: 'analog', source: 'rule' };
+	if (hay.includes('TVS') || hay.includes('SMBJ') || hay.includes('SMAJ') || hay.includes('PESD'))
+		return { type: 'litz-tvs', kind: 'analog', source: 'rule' };
+	if (hay.includes('1N5819'))
+		return { type: 'litz-schottky-1n5819', kind: 'analog', source: 'rule' };
+	if (hay.includes('SS34'))
+		return { type: 'litz-schottky-ss34', kind: 'analog', source: 'rule' };
 	if (/^L\d+/i.test(comp.designator) || hay.includes('IND'))
 		return { type: 'litz-inductor', kind: 'analog', source: 'rule', attrs: { value: '100u' } };
-	if (/^D\d+/i.test(comp.designator) || hay.includes('DIODE') || hay.includes('1N4148') || hay.includes('1N5819'))
+	if (/^D\d+/i.test(comp.designator) || hay.includes('DIODE') || hay.includes('1N4148'))
 		return { type: 'litz-diode', kind: 'analog', source: 'rule' };
 
 	return null;
@@ -519,8 +545,26 @@ export function normalizeLitzPin(
 		return numTrim === '2' ? 'C' : 'A';
 	}
 
-	if (type === 'litz-resistor' || type === 'litz-capacitor' || type === 'litz-inductor') {
+	if (type === 'litz-resistor' || type === 'litz-capacitor' || type === 'litz-inductor' || type === 'litz-fuse') {
 		return numTrim === '2' ? '2' : '1';
+	}
+
+	if (type === 'litz-diode' || type === 'litz-schottky-1n5819' || type === 'litz-schottky-ss34' || type === 'litz-tvs') {
+		if (nameUpper === '-' || nameUpper === 'K' || nameUpper === 'C' || nameUpper === 'CATHODE')
+			return 'C';
+		if (nameUpper === '+' || nameUpper === 'A' || nameUpper === 'ANODE')
+			return 'A';
+		return numTrim === '2' ? 'C' : 'A';
+	}
+
+	if (type === 'litz-7805' || type === 'litz-ams1117-3v3') {
+		if (nameUpper === 'IN' || nameUpper === 'VIN' || nameUpper === 'VI' || numTrim === '1')
+			return 'VI';
+		if (nameUpper === 'OUT' || nameUpper === 'VOUT' || nameUpper === 'VO' || numTrim === '3')
+			return 'VO';
+		if (nameUpper === 'GND' || nameUpper === 'VSS' || numTrim === '2')
+			return 'GND';
+		return pinName.trim() || numTrim;
 	}
 
 	if (type === 'litz-pushbutton') {

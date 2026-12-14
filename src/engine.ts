@@ -14,6 +14,7 @@ import type { InjectedParasiticSummary } from './parasitics.ts';
 import type { PartPackageSummary } from './partPackages.ts';
 import type { RuntimeMode } from './python.ts';
 import type { EdaSchematicSnapshot } from './schematic.ts';
+import type { MonteCarloReport, ScopeFftReport, ScopeMathReport } from './wasmAbi.ts';
 import { loadLitz } from '@litz-sim/litz';
 import { MultiBoardManager } from './boardManager.ts';
 import { exportPartCacheJson, importPartCacheJson, loadPartCache, removePartCacheRule, savePartCacheRule } from './cache.ts';
@@ -29,6 +30,7 @@ import { buildBomReviewMarkdown } from './report.ts';
 import { extractActiveSchematic } from './schematic.ts';
 import { bindVendorModelsToSession, parseSpiceSubcircuits } from './spice.ts';
 import { loadStudioPrefs, saveStudioPrefs } from './studioPrefs.ts';
+import { runFidelityMonteCarlo, runScopeFft, runScopeMath } from './wasmAbi.ts';
 import { clearCrossProbeMarkers, crossProbeComponents, highlightVoltageHotspots, modifySchematicComponent } from './writeback.ts';
 
 export const TOPIC_SIM_STATE = 'litz:sim-state';
@@ -128,6 +130,9 @@ export interface SimStatePayload {
 	acSweep?: FidelityAc | null;
 	parametricAc?: ParametricSweepResult | null;
 	dcOp?: DcOpSummary | null;
+	scopeFft?: ScopeFftReport | null;
+	scopeMath?: ScopeMathReport | null;
+	monteCarlo?: MonteCarloReport | null;
 	storageParts: StoragePartInfo[];
 	displayFrame?: SimDisplayFrame;
 	hasTouch: boolean;
@@ -175,6 +180,9 @@ let cachedSpiceDeck = '';
 let cachedAcSweep: FidelityAc | null = null;
 let cachedParametricAc: ParametricSweepResult | null = null;
 let cachedDcOp: DcOpSummary | null = null;
+let cachedScopeFft: ScopeFftReport | null = null;
+let cachedScopeMath: ScopeMathReport | null = null;
+let cachedMonteCarlo: MonteCarloReport | null = null;
 let cachedCliProjects: EditorLinkProject[] | undefined;
 let lastCliUrl = '';
 let prefsHydrated = false;
@@ -860,6 +868,9 @@ function publishState(status: string, error = false, serialChunk?: string, seria
 		...(cachedAcSweep ? { acSweep: cachedAcSweep } : {}),
 		...(cachedParametricAc ? { parametricAc: cachedParametricAc } : {}),
 		...(cachedDcOp ? { dcOp: cachedDcOp } : {}),
+		...(cachedScopeFft ? { scopeFft: cachedScopeFft } : {}),
+		...(cachedScopeMath ? { scopeMath: cachedScopeMath } : {}),
+		...(cachedMonteCarlo ? { monteCarlo: cachedMonteCarlo } : {}),
 		storageParts: buildStorageParts(),
 		displayFrame: captureDisplayFrame(),
 		hasTouch: hasTouchPanel,
@@ -1262,6 +1273,18 @@ export async function handleSimCmd(msg: {
 	jsonText?: string;
 	runtime?: RuntimeMode;
 	restart?: boolean;
+	probe?: string;
+	fftSize?: number;
+	hannWindow?: boolean;
+	left?: string;
+	right?: string;
+	op?: 'add' | 'sub' | 'mul' | 'div' | 'abs';
+	part?: string;
+	pin?: string;
+	runs?: number;
+	tolerancePct?: number;
+	seed?: number;
+	gaussian?: boolean;
 }): Promise<void> {
 	switch (msg?.cmd) {
 		case 'sync-schematic': {
@@ -1893,6 +1916,57 @@ export async function handleSimCmd(msg: {
 				}
 				catch (err) {
 					emitLog(`DC 工作点失败: ${err instanceof Error ? err.message : String(err)}`);
+				}
+				publishState(`${session.chip().name} · ${Math.round(session.ms)} ms`);
+			}
+			break;
+		}
+		case 'run-scope-fft': {
+			if (litz && session && msg.probe) {
+				try {
+					cachedScopeFft = runScopeFft(litz, session, {
+						probe: msg.probe,
+						fftSize: msg.fftSize,
+						hannWindow: msg.hannWindow,
+					});
+				}
+				catch (err) {
+					emitLog(`FFT error: ${err instanceof Error ? err.message : String(err)}`);
+				}
+				publishState(`${session.chip().name} · ${Math.round(session.ms)} ms`);
+			}
+			break;
+		}
+		case 'run-scope-math': {
+			if (litz && session && msg.left && msg.op) {
+				try {
+					cachedScopeMath = runScopeMath(litz, session, {
+						left: msg.left,
+						right: msg.right,
+						op: msg.op,
+					});
+				}
+				catch (err) {
+					emitLog(`Scope math error: ${err instanceof Error ? err.message : String(err)}`);
+				}
+				publishState(`${session.chip().name} · ${Math.round(session.ms)} ms`);
+			}
+			break;
+		}
+		case 'run-monte-carlo': {
+			if (litz && session && msg.part && msg.pin) {
+				try {
+					cachedMonteCarlo = runFidelityMonteCarlo(litz, session, {
+						part: msg.part,
+						pin: msg.pin,
+						runs: msg.runs,
+						tolerancePct: msg.tolerancePct,
+						seed: msg.seed,
+						gaussian: msg.gaussian,
+					});
+				}
+				catch (err) {
+					emitLog(`Monte Carlo error: ${err instanceof Error ? err.message : String(err)}`);
 				}
 				publishState(`${session.chip().name} · ${Math.round(session.ms)} ms`);
 			}

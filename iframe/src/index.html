@@ -1033,6 +1033,35 @@
 				<input id="param-values" type="text" value="1k, 4.7k, 10k" placeholder="步进值 (逗号分隔)" style="width:110px;flex:none;" />
 				<button id="btn-run-param" type="button">参数扫描</button>
 			</div>
+			<div class="tx-row" style="border-top:none;border-bottom:1px solid var(--line);gap:5px;padding:3px 8px;">
+				<span class="card-detail">FFT/数学/MC:</span>
+				<input id="fft-probe" type="text" list="probe-candidates" placeholder="FFT探针" style="width:95px;flex:none;" />
+				<select id="fft-size" style="width:62px;">
+					<option value="256">256</option>
+					<option value="512">512</option>
+					<option value="1024" selected>1024</option>
+					<option value="2048">2048</option>
+					<option value="4096">4096</option>
+				</select>
+				<label class="chk" title="使用 Hann 窗"><input id="fft-hann" type="checkbox" checked />Hann</label>
+				<button id="btn-run-fft" type="button">FFT</button>
+				<span class="tool-sep"></span>
+				<input id="math-left" type="text" list="probe-candidates" placeholder="左探针" style="width:85px;flex:none;" />
+				<select id="math-op" style="width:58px;">
+					<option value="sub">A-B</option>
+					<option value="add">A+B</option>
+					<option value="mul">A*B</option>
+					<option value="div">A/B</option>
+					<option value="abs">|A|</option>
+				</select>
+				<input id="math-right" type="text" list="probe-candidates" placeholder="右探针" style="width:85px;flex:none;" />
+				<button id="btn-run-math" type="button">波形数学</button>
+				<span class="tool-sep"></span>
+				<input id="mc-point" type="text" list="probe-candidates" placeholder="MC part:pin" style="width:95px;flex:none;" />
+				<input id="mc-runs" type="text" value="50" title="次数" placeholder="次数" style="width:38px;flex:none;" />
+				<input id="mc-tol" type="text" value="5" title="容差%" placeholder="%" style="width:34px;flex:none;" />
+				<button id="btn-run-mc" type="button">蒙特卡洛</button>
+			</div>
 			<div id="health-area" class="scroll-area">
 				<canvas id="bode-canvas"></canvas>
 				<div id="health-content" style="display:flex;flex-direction:column;gap:6px;"></div>

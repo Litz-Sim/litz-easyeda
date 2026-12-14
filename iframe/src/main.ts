@@ -14,6 +14,7 @@ import type { HealthReport } from '../../src/health';
 import type { MappedComponentSummary, UnmappedComponentSummary } from '../../src/mapper';
 import type { PartPackageSummary } from '../../src/partPackages';
 import type { RuntimeMode } from '../../src/python';
+import type { MonteCarloReport, ScopeFftReport, ScopeMathReport } from '../../src/wasmAbi';
 import { LITZ_BUILTIN_CATALOG, suggestPinMap } from '../../src/catalog';
 
 interface EdaBus {
@@ -127,6 +128,18 @@ const btnRunAc = document.querySelector<HTMLButtonElement>('#btn-run-ac')!;
 const paramTargetSelect = document.querySelector<HTMLSelectElement>('#param-target')!;
 const paramValuesInput = document.querySelector<HTMLInputElement>('#param-values')!;
 const btnRunParam = document.querySelector<HTMLButtonElement>('#btn-run-param')!;
+const fftProbeInput = document.querySelector<HTMLInputElement>('#fft-probe')!;
+const fftSizeSelect = document.querySelector<HTMLSelectElement>('#fft-size')!;
+const fftHannToggle = document.querySelector<HTMLInputElement>('#fft-hann')!;
+const btnRunFft = document.querySelector<HTMLButtonElement>('#btn-run-fft')!;
+const mathLeftInput = document.querySelector<HTMLInputElement>('#math-left')!;
+const mathOpSelect = document.querySelector<HTMLSelectElement>('#math-op')!;
+const mathRightInput = document.querySelector<HTMLInputElement>('#math-right')!;
+const btnRunMath = document.querySelector<HTMLButtonElement>('#btn-run-math')!;
+const mcPointInput = document.querySelector<HTMLInputElement>('#mc-point')!;
+const mcRunsInput = document.querySelector<HTMLInputElement>('#mc-runs')!;
+const mcTolInput = document.querySelector<HTMLInputElement>('#mc-tol')!;
+const btnRunMc = document.querySelector<HTMLButtonElement>('#btn-run-mc')!;
 const bodeCanvas = document.querySelector<HTMLCanvasElement>('#bode-canvas')!;
 const healthContentEl = document.querySelector<HTMLDivElement>('#health-content')!;
 
@@ -1788,6 +1801,9 @@ function renderHealth(
 	acSweep?: FidelityAc | null,
 	parametricAc?: ParametricSweepResult | null,
 	dcOp?: DcOpSummary | null,
+	scopeFft?: ScopeFftReport | null,
+	scopeMath?: ScopeMathReport | null,
+	monteCarlo?: MonteCarloReport | null,
 ): void {
 	parasiticSummaryEl.textContent = parasiticsCount > 0 ? `已注入 ${parasiticsCount} 条 PCB RLC 寄生网络` : '';
 	dcOpHighlighted = Boolean(dcOp?.highlighted);
@@ -1797,19 +1813,46 @@ function renderHealth(
 	badgeHealthEl.textContent = String(totalAlerts);
 	badgeHealthEl.className = `tab-badge ${health && health.summary.errors > 0 ? 'err' : totalAlerts > 0 ? 'warn' : ''}`;
 
-	const renderKey = JSON.stringify({ health, spiceDeck, acSweep, parametricAc, dcOp });
+	const renderKey = JSON.stringify({ health, spiceDeck, acSweep, parametricAc, dcOp, scopeFft, scopeMath, monteCarlo });
 	if (renderKey === lastHealthRenderKey)
 		return;
 	lastHealthRenderKey = renderKey;
 
 	drawBodePlot(acSweep, parametricAc);
 
-	if (!health && !spiceDeck && !dcOp) {
+	if (!health && !spiceDeck && !dcOp && !scopeFft && !scopeMath && !monteCarlo) {
 		healthContentEl.innerHTML = '<div class="card-detail">运行仿真后将自动采集工作点、电流功耗与 PI/SI 健康状态。</div>';
 		return;
 	}
 
 	healthContentEl.innerHTML = '';
+	if (scopeFft) {
+		const card = document.createElement('div');
+		card.className = 'card';
+		card.innerHTML = `<div class="card-head"><span>FFT 频谱 (${scopeFft.fftSize} 点 · ${Math.round(scopeFft.sampleRateHz)} Hz)</span><span class="card-detail">基波 ${scopeFft.fundamentalHz.toFixed(1)} Hz (${scopeFft.fundamentalMagDb.toFixed(1)} dBV) · THD ${scopeFft.thdPercent.toFixed(2)}% (${scopeFft.thdDb.toFixed(1)} dB) · DC ${scopeFft.dcVolts.toFixed(3)}V · RMS ${scopeFft.rmsVolts.toFixed(3)}V</span></div>`;
+		const topBins = [...scopeFft.bins].sort((a, b) => b.magVolts - a.magVolts).slice(0, 8);
+		if (topBins.length > 0) {
+			const table = document.createElement('table');
+			table.className = 'mini';
+			const rows = topBins.map(b => `<tr><td>${b.hz.toFixed(1)} Hz</td><td>${b.magVolts.toFixed(4)} V</td><td>${b.magDbv.toFixed(1)} dBV</td><td>${b.phaseDeg.toFixed(1)}°</td></tr>`).join('');
+			table.innerHTML = `<thead><tr><th>频率</th><th>幅值</th><th>dBV</th><th>相位</th></tr></thead><tbody>${rows}</tbody>`;
+			card.appendChild(table);
+		}
+		healthContentEl.appendChild(card);
+	}
+	if (scopeMath) {
+		const card = document.createElement('div');
+		card.className = 'card';
+		const st = scopeMath.stats;
+		card.innerHTML = `<div class="card-head"><span>波形数学统计 (${st.count} 采样)</span><span class="card-detail">Min ${st.min.toFixed(3)}V · Max ${st.max.toFixed(3)}V · Vpp ${st.peakToPeak.toFixed(3)}V · Mean ${st.mean.toFixed(3)}V · RMS ${st.rms.toFixed(3)}V</span></div>`;
+		healthContentEl.appendChild(card);
+	}
+	if (monteCarlo) {
+		const card = document.createElement('div');
+		card.className = 'card';
+		card.innerHTML = `<div class="card-head"><span>蒙特卡洛容差分析 (${monteCarlo.runs} 次)</span><span class="card-detail">基准 ${monteCarlo.baseline.toFixed(3)}V · 均值 ${monteCarlo.mean.toFixed(3)}V · σ ${monteCarlo.stdDev.toFixed(4)}V · [P5, P95] [${monteCarlo.p5.toFixed(3)}, ${monteCarlo.p95.toFixed(3)}]V · [Min, Max] [${monteCarlo.min.toFixed(3)}, ${monteCarlo.max.toFixed(3)}]V</span></div>`;
+		healthContentEl.appendChild(card);
+	}
 	if (spiceDeck) {
 		const pre = document.createElement('pre');
 		pre.className = 'term';
@@ -2203,7 +2246,17 @@ function applyState(state: SimStatePayload): void {
 	renderDecodes(state.decodes);
 	renderDebugTab(state.debug, state.boards);
 	syncParametricTargetOptions(state.mapped);
-	renderHealth(state.health, state.injectedParasitics.length, state.spiceDeck, state.acSweep, state.parametricAc, state.dcOp);
+	renderHealth(
+		state.health,
+		state.injectedParasitics.length,
+		state.spiceDeck,
+		state.acSweep,
+		state.parametricAc,
+		state.dcOp,
+		state.scopeFft,
+		state.scopeMath,
+		state.monteCarlo,
+	);
 	renderMapper(state.mapped, state.unmapped, cachedCustomParts.length + cachedPartPackages.length);
 	renderCustomPartsList();
 
@@ -2494,6 +2547,52 @@ btnRunParam.addEventListener('click', () => {
 		stopHz: Number(acStopInput.value) || 1_000_000,
 		points: 48,
 		sweep: acSweepSelect.value as 'decade' | 'octave' | 'linear',
+	});
+});
+
+btnRunFft.addEventListener('click', () => {
+	const probe = fftProbeInput.value.trim();
+	if (!probe) {
+		setStatus('请输入要进行 FFT 分析的探针名或 part:pin', true);
+		return;
+	}
+	sendCmd({
+		cmd: 'run-scope-fft',
+		probe,
+		fftSize: Number(fftSizeSelect.value) || 1024,
+		hannWindow: fftHannToggle.checked,
+	});
+});
+
+btnRunMath.addEventListener('click', () => {
+	const left = mathLeftInput.value.trim();
+	const op = mathOpSelect.value as 'add' | 'sub' | 'mul' | 'div' | 'abs';
+	const right = mathRightInput.value.trim();
+	if (!left || (op !== 'abs' && !right)) {
+		setStatus('请输入有效的波形数学探针', true);
+		return;
+	}
+	sendCmd({
+		cmd: 'run-scope-math',
+		left,
+		...(right ? { right } : {}),
+		op,
+	});
+});
+
+btnRunMc.addEventListener('click', () => {
+	const ep = parseSweepEndpoint(mcPointInput.value);
+	if (!ep) {
+		setStatus('请输入有效的蒙特卡洛探测点 (格式 part:pin)', true);
+		return;
+	}
+	sendCmd({
+		cmd: 'run-monte-carlo',
+		part: ep.part,
+		pin: ep.pin,
+		runs: Number(mcRunsInput.value) || 50,
+		tolerancePct: Number(mcTolInput.value) || 5,
+		gaussian: true,
 	});
 });
 

@@ -95,22 +95,17 @@ export function openSimulator(): void {
 export function openSimulatorPanel(): void {
 	ensureMessageBus();
 	ensureEditorEvents();
-	const panelApi = eda.sys_IFrame as unknown as {
-		openIFrameToPanel?: (
-			id: string,
-			html: string,
-			pos: ESYS_PanelPosition,
-			tab: ESYS_PanelTab,
-			props?: { title?: string; closeButton?: boolean },
-		) => Promise<boolean>;
-	};
-	if (typeof panelApi.openIFrameToPanel === 'function') {
-		void panelApi.openIFrameToPanel(
+	if (typeof eda.sys_IFrame.openIFrameToPanel === 'function') {
+		const options: ISYS_IFrameOpenToPanelOptions = {
+			title: 'Litz 仿真器',
+			closeButton: true,
+		};
+		void eda.sys_IFrame.openIFrameToPanel(
 			'litz-studio-panel',
 			'/iframe/index.html',
 			ESYS_PanelPosition.BOTTOM,
 			'litz-studio' as unknown as ESYS_PanelTab,
-			{ title: 'Litz 仿真器', closeButton: true },
+			options,
 		).then((ok) => {
 			if (!ok)
 				openSimulator();
@@ -119,7 +114,7 @@ export function openSimulatorPanel(): void {
 		});
 	}
 	else {
-		eda.sys_Message.showToastMessage('当前 EDA 版本暂不支持底部停靠面板，已使用弹窗打开', ESYS_ToastMessageType.INFO, 3);
+		eda.sys_Message.showToastMessage('当前 EDA 版本暂不支持底部停靠面板（需 v4.2+），已使用弹窗打开', ESYS_ToastMessageType.INFO, 3);
 		openSimulator();
 	}
 }
