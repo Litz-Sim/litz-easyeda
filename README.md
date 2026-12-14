@@ -1,6 +1,4 @@
-<div align="center">
-
-<img src="images/logo.png" width="96" alt="Litz for EasyEDA Pro">
+![Litz for EasyEDA Pro](images/logo.png)
 
 # Litz for EasyEDA Pro
 
@@ -13,9 +11,7 @@
 
 `#嘉立创EDA AI生态热身赛` · 工具生态赛道（EDA 插件）
 
-[核心特性](#-核心特性) · [工作原理](#-工作原理) · [支持器件](#-支持器件与映射) · [安装与使用](#-安装与使用) · [示例工程](#-示例工程-eprj3) · [本地开发](#-本地开发与测试)
-
-</div>
+[功能演示](#-功能演示) · [核心特性](#-核心特性) · [工作原理](#-工作原理) · [支持器件](#-支持器件与映射) · [安装与使用](#-安装与使用) · [示例工程](#-示例工程-eprj3) · [本地开发](#-本地开发与测试)
 
 ---
 
@@ -24,6 +20,18 @@
 嘉立创 EDA 专业版内置的仿真基于 ngspice，擅长纯模拟与离散电路分析，但无法直接加载并运行编译后的 MCU 固件（`.bin` / `.elf` / `.uf2`），也难以验证 GPIO、I2C、SPI、UART 等外设与外围电路的实时交互。
 
 **Litz for EasyEDA Pro** 将基于 Rust + WebAssembly 的固件级混合信号仿真引擎（`@litz-sim/litz`）直接集成到嘉立创 EDA 专业版原理图编辑器中。画完原理图后无需导出文件、无需离开 EDA 界面，即可直接打开示波器与串口监控验证硬件拓扑与固件逻辑。
+
+---
+
+## 🎬 功能演示
+
+### 原理图联动与实时波形监控
+
+![Litz Studio 功能演示](images/demo.png)
+
+### 实时混合信号仿真与健康诊断 / FFT / 蒙特卡洛演示
+
+![Litz Studio 实时仿真演示](images/demo.gif)
 
 ---
 
@@ -78,7 +86,7 @@
 
 ### 方法一：安装预编译 `.eext` 扩展包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.6.0.eext`）。
+1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.7.0.eext`）。
 2. 打开 **嘉立创 EDA 专业版**（`v3.2+` / `v4.x`），确保已登录账号（EDA 扩展宿主需要有效登录会话）。
 3. 进入 **扩展管理器 -> 本地安装**，选择下载的 `.eext` 文件完成导入。
 
@@ -148,7 +156,7 @@ litz_easyeda/
 ├── config/                   # esbuild 生产构建配置
 ├── examples/                 # 3 个第三代 .eprj3 示例工程及配套固件
 ├── iframe/                   # Litz Studio 前端页面（src/index.html + main.ts）与内联构建产物
-├── images/                   # 扩展图标 (logo.png)
+├── images/                   # 扩展图标与演示图 (logo.png, demo.png, demo.gif)
 ├── locales/                  # 多语言本地化资源
 ├── packages/
 │   └── litz_easyeda_mcp/     # 本地 MCP Server 与 WebSocket 中继包
@@ -174,7 +182,8 @@ litz_easyeda/
 │   └── attachUrl.ts          # 连接地址与 Token 解析
 ├── tests/
 │   ├── mapper.test.ts        # 网表映射与异常场景单元测试
-│   └── advanced.test.ts      # 寄生、健康诊断、SPICE 包、Catalog 与 BOM 报告测试
+│   ├── advanced.test.ts      # 寄生、健康诊断、SPICE 包、Catalog 与 BOM 报告测试
+│   └── v017.test.ts          # @litz-sim/litz 0.17.0 FFT / 波形数学 / 蒙特卡洛 ABI 测试
 ├── CHANGELOG.md              # 版本更新记录
 ├── extension.json            # EasyEDA Pro 扩展清单与菜单定义
 └── package.json              # 依赖与构建脚本配置
