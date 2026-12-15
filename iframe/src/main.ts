@@ -31,10 +31,89 @@ const cliSaveBtn = document.querySelector<HTMLButtonElement>('#cli-save-btn')!;
 const cliDisconnectBtn = document.querySelector<HTMLButtonElement>('#cli-disconnect-btn')!;
 const clearLogBtn = document.querySelector<HTMLButtonElement>('#clear-log')!;
 const bootLogEl = document.querySelector<HTMLPreElement>('#boot-log')!;
+const preflightBarEl = document.querySelector<HTMLDivElement>('#preflight-bar');
+const workspaceResizerEl = document.querySelector<HTMLDivElement>('#workspace-resizer');
+const bottomPaneEl = document.querySelector<HTMLElement>('.bottom-pane');
 
 let currentSelectedBoardId: string | null = null;
 let lastSpeedHydrated = false;
 let lastCliUrlHydrated = false;
+let lastPreflightKey = '';
+
+function renderPreflightBar(state: SimStatePayload): void {
+	if (!preflightBarEl)
+		return;
+	const missingFw = state.boardSlots.filter(s => !s.hasApp);
+	const unmappedCount = state.unmapped.length;
+	const errCount = state.health?.summary.errors ?? 0;
+	const warnCount = state.health?.summary.warnings ?? 0;
+	const key = `${missingFw.map(b => b.boardId).join(',')}|${unmappedCount}|${errCount}|${warnCount}`;
+	if (key === lastPreflightKey)
+		return;
+	lastPreflightKey = key;
+
+	preflightBarEl.innerHTML = '';
+	const hasAny = missingFw.length > 0 || unmappedCount > 0 || errCount > 0 || warnCount > 0;
+	preflightBarEl.classList.toggle('visible', hasAny);
+	preflightBarEl.classList.toggle('err', errCount > 0);
+	if (!hasAny)
+		return;
+
+	if (missingFw.length > 0) {
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'preflight-chip';
+		btn.textContent = `⚠ ${missingFw.length} 个 MCU 未载入固件 (${missingFw.map(b => b.designator).join(', ')}) · 去选择/编写`;
+		btn.addEventListener('click', () => switchTab('boards'));
+		preflightBarEl.appendChild(btn);
+	}
+	if (unmappedCount > 0) {
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'preflight-chip';
+		btn.textContent = `⚠ ${unmappedCount} 个器件未映射 · 查看/绑定`;
+		btn.addEventListener('click', () => switchTab('mapper'));
+		preflightBarEl.appendChild(btn);
+	}
+	if (errCount > 0 || warnCount > 0) {
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = `preflight-chip${errCount > 0 ? ' err' : ''}`;
+		btn.textContent = `● 健康检查: ${errCount} 错误 / ${warnCount} 警告 · 查看诊断`;
+		btn.addEventListener('click', () => switchTab('health'));
+		preflightBarEl.appendChild(btn);
+	}
+}
+
+function initWorkspaceResizer(): void {
+	if (!workspaceResizerEl || !bottomPaneEl)
+		return;
+	let dragging = false;
+	let startY = 0;
+	let startH = 275;
+
+	workspaceResizerEl.addEventListener('pointerdown', (ev) => {
+		dragging = true;
+		startY = ev.clientY;
+		startH = bottomPaneEl.getBoundingClientRect().height;
+		workspaceResizerEl.classList.add('dragging');
+		workspaceResizerEl.setPointerCapture(ev.pointerId);
+	});
+	workspaceResizerEl.addEventListener('pointermove', (ev) => {
+		if (!dragging)
+			return;
+		const nextH = Math.max(140, Math.min(480, Math.round(startH + (startY - ev.clientY))));
+		bottomPaneEl.style.height = `${nextH}px`;
+	});
+	const endDrag = () => {
+		if (!dragging)
+			return;
+		dragging = false;
+		workspaceResizerEl.classList.remove('dragging');
+	};
+	workspaceResizerEl.addEventListener('pointerup', endDrag);
+	workspaceResizerEl.addEventListener('pointercancel', endDrag);
+}
 
 function applyState(state: SimStatePayload): void {
 	currentSelectedBoardId = state.selectedBoardId;
@@ -106,6 +185,7 @@ function applyState(state: SimStatePayload): void {
 	renderMapper(state.mapped, state.unmapped, customTotal);
 	renderCustomPartsList();
 	updateSerialFromState(state);
+	renderPreflightBar(state);
 }
 
 function handleReset(): void {
@@ -119,6 +199,7 @@ function boot(): void {
 	setStatus('连接仿真引擎…');
 
 	initScope();
+	initWorkspaceResizer();
 	initSerialConsole();
 	initScreen();
 	initBoardsTab(() => currentSelectedBoardId);

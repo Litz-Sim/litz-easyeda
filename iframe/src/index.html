@@ -30,55 +30,60 @@
 			overflow: hidden;
 		}
 
-		/* 顶部菜单栏 (Title + Menu Bar) */
-		.menubar {
+		/* 顶部单行工作台顶栏 */
+		.studio-header {
 			display: flex;
 			align-items: center;
-			gap: 2px;
-			padding: 0 10px;
-			height: 30px;
+			gap: 5px;
+			padding: 4px 10px;
+			min-height: 36px;
 			background: #141715;
 			border-bottom: 1px solid var(--line);
 			user-select: none;
 			position: relative;
 			z-index: 50;
+			flex-wrap: nowrap;
+			overflow-x: auto;
 		}
 		.brand-title {
 			font-weight: 700;
 			font-size: 12px;
 			color: var(--accent);
 			letter-spacing: 0.3px;
-			margin-right: 10px;
+			margin-right: 4px;
 			display: inline-flex;
 			align-items: center;
-			gap: 6px;
+			gap: 5px;
+			white-space: nowrap;
 		}
 		.menu-item {
 			position: relative;
 		}
 		.menu-trigger {
-			border: none;
-			background: transparent;
+			border: 1px solid var(--line);
+			background: var(--panel-2);
 			color: var(--ink);
 			padding: 4px 8px;
-			font-size: 11.5px;
+			font-size: 11px;
 			border-radius: 3px;
 			cursor: pointer;
+			white-space: nowrap;
 		}
 		.menu-trigger:hover, .menu-item.open .menu-trigger {
 			background: #252a26;
+			border-color: #3d453f;
 		}
 		.menu-dropdown {
 			display: none;
 			position: absolute;
-			top: 100%;
-			left: 0;
-			min-width: 220px;
+			top: calc(100% + 2px);
+			right: 0;
+			min-width: 230px;
 			background: #1c201d;
 			border: 1px solid #343b35;
 			border-radius: 4px;
 			padding: 4px 0;
-			box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+			box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
 			z-index: 100;
 		}
 		.menu-item.open .menu-dropdown {
@@ -111,7 +116,8 @@
 			margin-left: auto;
 			display: inline-flex;
 			align-items: center;
-			gap: 8px;
+			gap: 6px;
+			flex-shrink: 0;
 		}
 		.cli-pill {
 			font-family: ui-monospace, monospace;
@@ -121,6 +127,7 @@
 			border: 1px solid var(--line);
 			color: var(--muted);
 			cursor: pointer;
+			white-space: nowrap;
 		}
 		.cli-pill.connected {
 			border-color: var(--accent);
@@ -129,32 +136,53 @@
 		}
 		.status {
 			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-			font-size: 11px;
+			font-size: 10.5px;
 			color: var(--muted);
+			max-width: 165px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 		}
 		.status.error { color: var(--red); }
 
-		/* 第二层：精简运行控制工具栏 */
-		.toolbar {
-			display: flex;
-			flex-wrap: wrap;
+		/* Pre-flight 引导条 */
+		.preflight-bar {
+			display: none;
 			align-items: center;
-			gap: 6px;
-			padding: 5px 10px;
-			background: var(--panel);
-			border-bottom: 1px solid var(--line);
+			gap: 8px;
+			padding: 4px 10px;
+			background: rgba(251, 191, 36, 0.08);
+			border-bottom: 1px solid rgba(251, 191, 36, 0.25);
+			font-size: 11px;
+			color: var(--ink);
+			flex-wrap: wrap;
+		}
+		.preflight-bar.visible { display: flex; }
+		.preflight-bar.err {
+			background: rgba(224, 82, 72, 0.1);
+			border-bottom-color: rgba(224, 82, 72, 0.35);
+		}
+		.preflight-chip {
+			padding: 2px 7px;
+			font-size: 10.5px;
+			border-radius: 3px;
+			border: 1px solid rgba(251, 191, 36, 0.4);
+			background: rgba(251, 191, 36, 0.12);
+			color: var(--warn);
+			cursor: pointer;
+		}
+		.preflight-chip:hover { background: rgba(251, 191, 36, 0.22); }
+		.preflight-chip.err {
+			border-color: rgba(224, 82, 72, 0.5);
+			background: rgba(224, 82, 72, 0.15);
+			color: #f49b94;
 		}
 		.tool-sep {
 			width: 1px;
 			height: 16px;
 			background: var(--line);
 			margin: 0 2px;
-		}
-		.toolbar-right {
-			margin-left: auto;
-			display: inline-flex;
-			align-items: center;
-			gap: 6px;
+			flex-shrink: 0;
 		}
 		.fw-chip {
 			font-family: ui-monospace, monospace;
@@ -164,7 +192,7 @@
 			background: #141715;
 			border: 1px solid var(--line);
 			border-radius: 3px;
-			max-width: 180px;
+			max-width: 150px;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
@@ -294,6 +322,50 @@
 			display: inline-flex;
 			align-items: center;
 			gap: 5px;
+			cursor: pointer;
+		}
+		.probe-pill:hover { border-color: #3d453f; }
+		.probe-dot {
+			width: 7px;
+			height: 7px;
+			border-radius: 50%;
+			flex-shrink: 0;
+		}
+		.scope-empty {
+			position: absolute;
+			inset: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 8px;
+			padding: 16px;
+			text-align: center;
+			pointer-events: auto;
+			z-index: 5;
+		}
+		.scope-empty.hidden { display: none; }
+		.scope-empty-title {
+			font-size: 12px;
+			color: var(--muted);
+		}
+		.scope-quick-list {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: 6px;
+			max-width: 680px;
+		}
+		.workspace-resizer {
+			height: 5px;
+			background: #141715;
+			border-top: 1px solid var(--line);
+			cursor: row-resize;
+			flex-shrink: 0;
+			transition: background 0.12s ease;
+		}
+		.workspace-resizer:hover, .workspace-resizer.dragging {
+			background: rgba(53, 208, 110, 0.35);
 		}
 		.probe-remove {
 			border: none;
@@ -786,71 +858,9 @@
 	</style>
 </head>
 <body>
-	<!-- 1. 顶部菜单栏 -->
-	<nav class="menubar">
-		<span class="brand-title">Litz Studio</span>
-
-		<div class="menu-item">
-			<button type="button" class="menu-trigger">文件</button>
-			<div class="menu-dropdown">
-				<button type="button" class="menu-action" data-menu-action="sync-schematic">同步当前原理图</button>
-				<button type="button" class="menu-action" data-menu-action="sync-all-pages">全量同步所有页</button>
-				<button type="button" class="menu-action" data-menu-action="tab-boards">多板与代码管理…</button>
-				<div class="menu-sep"></div>
-				<button type="button" class="menu-action" data-menu-action="export-proj">导出 Litz 工程 (diagram + toml)</button>
-				<button type="button" class="menu-action" data-menu-action="export-bom-report">导出 BOM 仿真评审报告 (.md)</button>
-				<button type="button" class="menu-action" data-menu-action="export-csv">导出示波器波形 CSV</button>
-				<button type="button" class="menu-action" data-menu-action="export-vcd">导出逻辑分析 VCD</button>
-				<button type="button" class="menu-action" data-menu-action="export-wav">导出音频 WAV</button>
-			</div>
-		</div>
-
-		<div class="menu-item">
-			<button type="button" class="menu-trigger">仿真</button>
-			<div class="menu-dropdown">
-				<button type="button" class="menu-action" data-menu-action="toggle-run">运行 / 暂停</button>
-				<button type="button" class="menu-action" data-menu-action="step-tick">单步调度 Tick</button>
-				<button type="button" class="menu-action" data-menu-action="step-1ms">推进 +1ms</button>
-				<button type="button" class="menu-action" data-menu-action="reset">复位会话</button>
-				<div class="menu-sep"></div>
-				<button type="button" class="menu-action" data-menu-action="toggle-parasitics">切换 PCB RLC 寄生注入</button>
-				<button type="button" class="menu-action" data-menu-action="toggle-audio">切换音频采集</button>
-			</div>
-		</div>
-
-		<div class="menu-item">
-			<button type="button" class="menu-trigger">工具</button>
-			<div class="menu-dropdown">
-				<button type="button" class="menu-action" data-menu-action="open-custom-parts">Litz Custom Part 管理…</button>
-				<button type="button" class="menu-action" data-menu-action="run-health">运行健康检查与画布高亮</button>
-				<button type="button" class="menu-action" data-menu-action="view-spice-deck">查看 SPICE 网表</button>
-				<div class="menu-sep"></div>
-				<button type="button" class="menu-action" data-menu-action="open-cli">连接 CLI Bridge…</button>
-			</div>
-		</div>
-
-		<div class="menu-item">
-			<button type="button" class="menu-trigger">视图</button>
-			<div class="menu-dropdown">
-				<button type="button" class="menu-action" data-menu-action="tab-serial">UART / 绘图</button>
-				<button type="button" class="menu-action" data-menu-action="tab-boards">多板与代码</button>
-				<button type="button" class="menu-action" data-menu-action="tab-screen">屏幕 / 触摸</button>
-				<button type="button" class="menu-action" data-menu-action="tab-decode">总线解码</button>
-				<button type="button" class="menu-action" data-menu-action="tab-debug">调试</button>
-				<button type="button" class="menu-action" data-menu-action="tab-health">健康诊断 / SPICE</button>
-				<button type="button" class="menu-action" data-menu-action="tab-mapper">器件映射</button>
-				<button type="button" class="menu-action" data-menu-action="tab-cli">CLI / 日志</button>
-			</div>
-		</div>
-
-		<div class="menubar-right">
-			<span id="cli-pill" class="cli-pill" title="点击切换到 CLI Bridge 配置">● 离线</span>
-			<span id="status" class="status">初始化中…</span>
-		</div>
-	</nav>
-
-	<!-- 2. 精简运行控制工具栏 -->
-	<div class="toolbar">
+	<!-- 1. 单行工作台顶栏 -->
+	<header class="studio-header">
+		<span class="brand-title">Litz</span>
 		<button id="run" type="button" class="primary">运行</button>
 		<button id="step-tick" type="button" title="执行 1 个调度 Tick">步进</button>
 		<button id="step-1ms" type="button" title="精确推进 1ms">+1ms</button>
@@ -866,13 +876,35 @@
 		<label class="chk" title="从 PCB 只读提取走线几何并注入集中 RLC 寄生"><input id="parasitics" type="checkbox" />PCB寄生</label>
 		<button id="audio-btn" type="button">音频</button>
 
-		<div class="toolbar-right">
-			<button id="dirty-pill" type="button" class="cli-pill" style="display:none;border-color:var(--warn);color:var(--warn);">● 原理图已变更 · 点此同步</button>
+		<div class="menubar-right">
+			<button id="dirty-pill" type="button" class="cli-pill" style="display:none;border-color:var(--warn);color:var(--warn);">● 原理图已变更 · 同步</button>
 			<span id="solver-pill" class="fw-chip" style="cursor:default;" title="根据电路规模与器件类型自动选择求解器">自动: SPICE/MNA</span>
-			<button id="btn-boards-shortcut" type="button" class="fw-chip" title="打开多板固件与 board id 管理">板卡: 0</button>
-			<button id="btn-open-custom-parts" type="button" title="打开 Litz Custom Part 管理弹窗">Custom Part (0)</button>
+			<button id="btn-boards-shortcut" type="button" class="fw-chip" title="打开多板固件与 board id 管理">多板固件</button>
+			<button id="btn-open-custom-parts" type="button" title="打开 Litz Custom Part 管理弹窗">器件库 (0)</button>
+			<span id="cli-pill" class="cli-pill" title="点击切换到 CLI Bridge 配置">● 离线</span>
+			<span id="status" class="status">初始化中…</span>
+			<div class="menu-item">
+				<button type="button" class="menu-trigger" title="同步、导出与高级工具">更多 ⋮</button>
+				<div class="menu-dropdown">
+					<button type="button" class="menu-action" data-menu-action="sync-schematic">同步当前原理图</button>
+					<button type="button" class="menu-action" data-menu-action="sync-all-pages">全量同步所有页</button>
+					<button type="button" class="menu-action" data-menu-action="run-health">运行健康检查与画布高亮</button>
+					<button type="button" class="menu-action" data-menu-action="view-spice-deck">查看 SPICE 网表</button>
+					<div class="menu-sep"></div>
+					<button type="button" class="menu-action" data-menu-action="export-proj">导出 Litz 工程 (diagram + toml)</button>
+					<button type="button" class="menu-action" data-menu-action="export-bom-report">导出 BOM 仿真评审报告 (.md)</button>
+					<button type="button" class="menu-action" data-menu-action="export-csv">导出示波器波形 CSV</button>
+					<button type="button" class="menu-action" data-menu-action="export-vcd">导出逻辑分析 VCD</button>
+					<button type="button" class="menu-action" data-menu-action="export-wav">导出音频 WAV</button>
+					<div class="menu-sep"></div>
+					<button type="button" class="menu-action" data-menu-action="open-custom-parts">Litz Custom Part 管理…</button>
+					<button type="button" class="menu-action" data-menu-action="open-cli">连接 CLI Bridge…</button>
+				</div>
+			</div>
 		</div>
-	</div>
+	</header>
+
+	<div id="preflight-bar" class="preflight-bar"></div>
 
 	<div id="io-bar" class="io-bar">
 		<canvas id="display-canvas" width="128" height="64"></canvas>
@@ -902,12 +934,18 @@
 		</div>
 		<div id="probe-bar" class="probe-bar"></div>
 		<div id="scope-viewport" class="scope-viewport">
+			<div id="scope-empty" class="scope-empty">
+				<div class="scope-empty-title">暂无波形探针 · 点击推荐节点快速添加，或在原理图选中器件/引脚后点「从画布选中添加」</div>
+				<div id="scope-quick-list" class="scope-quick-list"></div>
+			</div>
 			<div id="scope-spacer" style="height:100%;pointer-events:none;"></div>
 			<div class="scope-sticky" style="position:sticky;left:0;top:0;width:100%;height:100%;margin-top:-100%;">
 				<canvas id="scope"></canvas>
 			</div>
 		</div>
 	</main>
+
+	<div id="workspace-resizer" class="workspace-resizer" title="上下拖拽调整示波器与底部面板比例"></div>
 
 	<!-- 4. 底部功能面板 -->
 	<nav class="tabs-bar">

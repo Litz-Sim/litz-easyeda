@@ -18,6 +18,10 @@ const scopeZoomInBtn = document.querySelector<HTMLButtonElement>('#scope-zoom-in
 const scopeFitBtn = document.querySelector<HTMLButtonElement>('#scope-fit')!;
 const scopeFollowBtn = document.querySelector<HTMLButtonElement>('#scope-follow')!;
 const scopeLockRefBtn = document.querySelector<HTMLButtonElement>('#scope-lock-ref')!;
+const scopeEmptyEl = document.querySelector<HTMLDivElement>('#scope-empty');
+const scopeQuickListEl = document.querySelector<HTMLDivElement>('#scope-quick-list');
+
+const TRACE_COLORS = ['#4ade80', '#fbbf24', '#60a5fa', '#f472b6', '#a78bfa', '#2dd4bf'];
 
 const SCOPE_GUTTER_W = 110;
 const SCOPE_AXIS_H = 22;
@@ -72,6 +76,23 @@ export function renderProbeCandidates(candidates: SimStatePayload['probeCandidat
 		opt.label = c.label;
 		probeCandidatesEl.appendChild(opt);
 	}
+	if (scopeQuickListEl) {
+		scopeQuickListEl.innerHTML = '';
+		for (const c of candidates.slice(0, 6)) {
+			const btn = document.createElement('button');
+			btn.type = 'button';
+			btn.textContent = `+ ${c.label || c.point}`;
+			btn.addEventListener('click', () => sendCmd({ cmd: 'add-probe', point: c.point }));
+			scopeQuickListEl.appendChild(btn);
+		}
+		if (candidates.length === 0) {
+			const selBtn = document.createElement('button');
+			selBtn.type = 'button';
+			selBtn.textContent = '从原理图选中添加探针';
+			selBtn.addEventListener('click', () => sendCmd({ cmd: 'add-probe-from-selection' }));
+			scopeQuickListEl.appendChild(selBtn);
+		}
+	}
 }
 
 function formatProbeStat(rec: ProbeRecord): string {
@@ -84,14 +105,18 @@ function formatProbeStat(rec: ProbeRecord): string {
 }
 
 export function renderProbeBar(records: ProbeRecord[]): void {
+	scopeEmptyEl?.classList.toggle('hidden', records.length > 0);
 	const structKey = records.map(r => `${r.point}:${r.name}`).join('|');
 	if (structKey !== lastProbeBarStructKey) {
 		lastProbeBarStructKey = structKey;
 		probeBarEl.innerHTML = '';
-		for (const rec of records) {
+		records.forEach((rec, idx) => {
 			const pill = document.createElement('span');
 			pill.className = 'probe-pill';
 			pill.dataset.probePoint = rec.point;
+			const dot = document.createElement('span');
+			dot.className = 'probe-dot';
+			dot.style.background = TRACE_COLORS[idx % TRACE_COLORS.length];
 			const label = document.createElement('span');
 			label.textContent = rec.name !== rec.point ? `${rec.name} (${rec.point})` : rec.point;
 			const stat = document.createElement('span');
@@ -103,12 +128,16 @@ export function renderProbeBar(records: ProbeRecord[]): void {
 			rmBtn.className = 'probe-remove';
 			rmBtn.title = '移除探针';
 			rmBtn.textContent = '×';
-			rmBtn.addEventListener('click', () => sendCmd({ cmd: 'remove-probe', point: rec.point }));
+			rmBtn.addEventListener('click', (ev) => {
+				ev.stopPropagation();
+				sendCmd({ cmd: 'remove-probe', point: rec.point });
+			});
+			pill.appendChild(dot);
 			pill.appendChild(label);
 			pill.appendChild(stat);
 			pill.appendChild(rmBtn);
 			probeBarEl.appendChild(pill);
-		}
+		});
 		return;
 	}
 
