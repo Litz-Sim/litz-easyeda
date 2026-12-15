@@ -81,7 +81,7 @@ test('4-pin SMD crystal strips GND/CASE pins and maps X1/X2 cleanly', () => {
 	const diagram = JSON.parse(mapped.diagramJson);
 	const y1 = diagram.parts.find((p: { id: string }) => p.id === 'Y1');
 	assert.equal(y1.type, 'litz-crystal');
-	assert.equal(y1.attrs.frequency, 16_000_000);
+	assert.equal(y1.attrs.frequency, '16000000Hz');
 	const y1Conns = diagram.connections.filter(([a, b]: [string, string]) => a.startsWith('Y1:') || b.startsWith('Y1:'));
 	assert.equal(y1Conns.length, 2);
 	assert.ok(y1Conns.some(([a, b]: [string, string]) => a === 'Y1:1' || b === 'Y1:1'));

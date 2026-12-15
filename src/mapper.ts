@@ -330,7 +330,7 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 			type: 'litz-crystal',
 			kind: 'analog',
 			source: 'rule',
-			attrs: { frequency: hz },
+			attrs: { frequency: `${hz}Hz` },
 		};
 	}
 
@@ -343,24 +343,20 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 		return { type: 'litz-lm358', kind: 'analog', source: 'rule' };
 	if (hay.includes('TL072') || hay.includes('OPAMP') || hay.includes('OPA'))
 		return { type: 'litz-opamp', kind: 'analog', source: 'rule' };
-	if (hay.includes('AMS1117-3.3') || hay.includes('AMS1117-3V3') || hay.includes('AMS1117'))
+	if (hay.includes('AMS1117-3.3') || hay.includes('AMS1117-3V3') || hay.includes('AMS1117') || hay.includes('ME6210A33'))
 		return { type: 'litz-ams1117-3v3', kind: 'analog', source: 'rule' };
 	if (hay.includes('7805'))
 		return { type: 'litz-7805', kind: 'analog', source: 'rule' };
 	if (hay.includes('ME6211') || hay.includes('XC6206') || hay.includes('LM317') || hay.includes('LDO'))
 		return { type: 'litz-voltage-regulator', kind: 'analog', source: 'rule' };
-	if (hay.includes('PMOS') || hay.includes('AO3401') || hay.includes('SI2301'))
+	if (hay.includes('PMOS') || hay.includes('AO3401') || hay.includes('CJ3401') || hay.includes('SI2301'))
 		return { type: 'litz-pmos', kind: 'analog', source: 'rule' };
 	if (hay.includes('MOSFET') || hay.includes('NMOS') || hay.includes('IRF') || hay.includes('2N7002'))
 		return { type: 'litz-nmos', kind: 'analog', source: 'rule' };
-	if (hay.includes('2N3904'))
+	if (hay.includes('2N3904') || hay.includes('NPN') || hay.includes('2N2222') || hay.includes('S8050') || hay.includes('BC547'))
 		return { type: 'litz-bjt-2n3904', kind: 'analog', source: 'rule' };
-	if (hay.includes('2N3906'))
+	if (hay.includes('2N3906') || hay.includes('PNP') || hay.includes('S8550'))
 		return { type: 'litz-bjt-2n3906', kind: 'analog', source: 'rule' };
-	if (hay.includes('NPN') || hay.includes('2N2222') || hay.includes('S8050') || hay.includes('BC547'))
-		return { type: 'litz-npn', kind: 'analog', source: 'rule' };
-	if (hay.includes('PNP') || hay.includes('S8550'))
-		return { type: 'litz-pnp', kind: 'analog', source: 'rule' };
 
 	// Displays & Peripherals
 	if (hay.includes('WS2812') || hay.includes('NEOPIXEL'))
@@ -481,10 +477,35 @@ export function normalizeLitzPin(
 	if (type.startsWith('board-')) {
 		if (nameUpper === 'GND' || nameUpper === 'VSS' || nameUpper === 'EP' || nameUpper === 'EPAD')
 			return 'GND';
-		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3' || nameUpper === 'VDD3V3')
+		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3' || nameUpper === 'VDD3V3' || nameUpper === 'VDD3P3' || nameUpper === 'VDD3P3_RTC' || nameUpper === 'VDD3P3_CPU' || nameUpper === 'VDDA')
 			return '3V3';
 		if (nameUpper === '5V' || nameUpper === 'VBUS' || nameUpper === 'VIN')
 			return '5V';
+		if (type.includes('esp32-c3')) {
+			const c3Alias: Record<string, string | null> = {
+				XTAL_32K_P: 'GPIO0',
+				XTAL_32K_N: 'GPIO1',
+				MTMS: 'GPIO4',
+				MTDI: 'GPIO5',
+				MTCK: 'GPIO6',
+				MTDO: 'GPIO7',
+				U0RXD: 'GPIO20',
+				U0TXD: 'GPIO21',
+				CHIP_EN: null,
+				LNA_IN: null,
+				XTAL_N: null,
+				XTAL_P: null,
+				SPIQ: null,
+				SPICLK: null,
+				SPID: null,
+				SPIHD: null,
+				SPIWP: null,
+				SPICS0: null,
+				VDD_SPI: null,
+			};
+			if (nameUpper in c3Alias)
+				return c3Alias[nameUpper];
+		}
 		const gpioMatch = /^(?:GP)?IO(\d+)$/.exec(nameUpper);
 		if (gpioMatch)
 			return type.includes('pico') ? `GP${gpioMatch[1]}` : `GPIO${gpioMatch[1]}`;
@@ -558,11 +579,17 @@ export function normalizeLitzPin(
 	}
 
 	if (type === 'litz-7805' || type === 'litz-ams1117-3v3') {
-		if (nameUpper === 'IN' || nameUpper === 'VIN' || nameUpper === 'VI' || numTrim === '1')
+		if (nameUpper === 'IN' || nameUpper === 'VIN' || nameUpper === 'VI')
 			return 'VI';
-		if (nameUpper === 'OUT' || nameUpper === 'VOUT' || nameUpper === 'VO' || numTrim === '3')
+		if (nameUpper === 'OUT' || nameUpper === 'VOUT' || nameUpper === 'VO')
 			return 'VO';
-		if (nameUpper === 'GND' || nameUpper === 'VSS' || numTrim === '2')
+		if (nameUpper === 'GND' || nameUpper === 'VSS' || nameUpper === 'ADJ')
+			return 'GND';
+		if (numTrim === '1')
+			return 'VI';
+		if (numTrim === '3')
+			return 'VO';
+		if (numTrim === '2')
 			return 'GND';
 		return pinName.trim() || numTrim;
 	}
@@ -666,9 +693,23 @@ export function mapSchematicToLitz(snapshot: EdaSchematicSnapshot): LitzMappingR
 		}
 	}
 
+	const boardIdSet = new Set(boardIds);
+	const regulatorTypes = new Set(['litz-ams1117-3v3', 'litz-7805', 'litz-voltage-regulator']);
+	const regulatorIds = new Set(mapped.filter(m => regulatorTypes.has(m.litzType)).map(m => m.litzId));
+
 	const connections: LitzConnection[] = [];
 	const netEndpointsObj: Record<string, string[]> = {};
-	for (const [netName, endpoints] of netEndpoints.entries()) {
+	for (const [netName, rawEndpoints] of netEndpoints.entries()) {
+		const hasExternalRegOut = rawEndpoints.some((ep) => {
+			const [id, pin] = ep.split(':');
+			return regulatorIds.has(id) && (pin === 'VO' || pin === 'OUT');
+		});
+		const endpoints = hasExternalRegOut
+			? rawEndpoints.filter((ep) => {
+					const [id, pin] = ep.split(':');
+					return !(boardIdSet.has(id) && pin === '3V3');
+				})
+			: rawEndpoints;
 		netEndpointsObj[netName] = [...endpoints];
 		if (endpoints.length < 2)
 			continue;

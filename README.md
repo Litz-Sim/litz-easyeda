@@ -1,5 +1,3 @@
-![Litz for EasyEDA Pro](images/logo.png)
-
 # Litz for EasyEDA Pro
 
 **在嘉立创 EDA 专业版中直接运行 MCU 真实固件 + 模拟/数字混合信号联合仿真**
@@ -86,7 +84,7 @@
 
 ### 方法一：安装预编译 `.eext` 扩展包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.7.0.eext`）。
+1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.8.0.eext`）。
 2. 打开 **嘉立创 EDA 专业版**（`v3.2+` / `v4.x`），确保已登录账号（EDA 扩展宿主需要有效登录会话）。
 3. 进入 **扩展管理器 -> 本地安装**，选择下载的 `.eext` 文件完成导入。
 
@@ -155,14 +153,15 @@ litz_easyeda/
 ├── build/                    # 扩展打包脚本与产物输出目录 (build/dist/*.eext)
 ├── config/                   # esbuild 生产构建配置
 ├── examples/                 # 3 个第三代 .eprj3 示例工程及配套固件
-├── iframe/                   # Litz Studio 前端页面（src/index.html + main.ts）与内联构建产物
+├── iframe/                   # Litz Studio 前端页面（src/*.ts 模块 + index.html）与内联构建产物
 ├── images/                   # 扩展图标与演示图 (logo.png, demo.png, demo.gif)
 ├── locales/                  # 多语言本地化资源
 ├── packages/
 │   └── litz_easyeda_mcp/     # 本地 MCP Server 与 WebSocket 中继包
 ├── src/
 │   ├── index.ts              # 扩展入口、菜单注册、底部停靠面板与编辑器事件监听
-│   ├── engine.ts             # 仿真会话调度、多板固件/脚本管理、协议解码与导出
+│   ├── engine.ts             # 仿真引擎模块统一出口 (barrel)
+│   ├── engine/               # 仿真会话拆分模块（types, exports, state, schematicSync, session, commands）
 │   ├── schematic.ts          # 多页原理图器件与 PROTEL2 网表提取
 │   ├── mapper.ts             # 器件自动映射规则与 Diagram JSON 构建
 │   ├── catalog.ts            # 内置 Litz 目录、引脚别名智能匹配、LCSC 补全与 Litz Hub

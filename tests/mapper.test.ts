@@ -268,3 +268,95 @@ test('Abnormal case: unmapped IC and malformed netlist are handled without throw
 	assert.equal(result.unmapped.length, 1);
 	assert.equal(result.unmapped[0].designator, 'U99');
 });
+
+test('Bare ESP32-C3 QFN, ME6210A33M3G LDO, SS8050W BJT, CJ3401 PMOS, and crystal frequency string', () => {
+	const result = mapSchematicToLitz({
+		extractedAt: Date.now(),
+		nets: [],
+		components: [
+			{
+				primitiveId: 'u13',
+				designator: 'U13',
+				name: 'ESP32-C3FH4',
+				value: '',
+				manufacturerPart: 'ESP32-C3FH4',
+				litzPart: '',
+				pins: [
+					{ number: '2', name: 'VDD3P3', net: '3.3V' },
+					{ number: '9', name: 'MTMS', net: 'SDA' },
+					{ number: '33', name: 'EP', net: 'GND' },
+					{ number: '1', name: 'LNA_IN', net: 'ANT' },
+				],
+			},
+			{
+				primitiveId: 'u16',
+				designator: 'U16',
+				name: 'ME6210A33M3G',
+				value: '',
+				manufacturerPart: 'ME6210A33M3G',
+				litzPart: '',
+				pins: [
+					{ number: '1', name: 'VSS', net: 'GND' },
+					{ number: '2', name: 'VOUT', net: '3.3V' },
+					{ number: '3', name: 'VIN', net: 'VIN' },
+				],
+			},
+			{
+				primitiveId: 'q1',
+				designator: 'Q1',
+				name: 'CJ3401',
+				value: '',
+				manufacturerPart: 'CJ3401',
+				litzPart: '',
+				pins: [
+					{ number: '1', name: 'G', net: 'VIN_5V' },
+					{ number: '2', name: 'S', net: 'VIN' },
+					{ number: '3', name: 'D', net: 'BAT+' },
+				],
+			},
+			{
+				primitiveId: 'q2',
+				designator: 'Q2',
+				name: 'SS8050W',
+				value: '',
+				manufacturerPart: 'SS8050W',
+				litzPart: '',
+				pins: [
+					{ number: '1', name: 'B', net: 'BASE' },
+					{ number: '2', name: 'E', net: 'GND' },
+					{ number: '3', name: 'C', net: 'COL' },
+				],
+			},
+			{
+				primitiveId: 'x1',
+				designator: 'X1',
+				name: '40MHz',
+				value: '40MHz',
+				manufacturerPart: 'X322540MPB4SI',
+				litzPart: '',
+				pins: [
+					{ number: '1', name: '1', net: 'XTAL1' },
+					{ number: '3', name: '3', net: 'XTAL2' },
+				],
+			},
+		],
+	});
+
+	assert.equal(result.unmapped.length, 0);
+	const diagram = JSON.parse(result.diagramJson) as {
+		parts: Array<{ id: string; type: string; attrs?: Record<string, unknown> }>;
+		connections: Array<[string, string, ...unknown[]]>;
+	};
+	const byId = new Map(diagram.parts.map(p => [p.id, p]));
+	assert.equal(byId.get('U13')?.type, 'board-esp32-c3-devkitm-1');
+	assert.equal(byId.get('U16')?.type, 'litz-ams1117-3v3');
+	assert.equal(byId.get('Q1')?.type, 'litz-pmos');
+	assert.equal(byId.get('Q2')?.type, 'litz-bjt-2n3904');
+	assert.equal(byId.get('X1')?.type, 'litz-crystal');
+	assert.equal(byId.get('X1')?.attrs?.frequency, '40000000Hz');
+	// External LDO drives 3.3V; U13:3V3 should be omitted from 3.3V net, and U16:GND should be GND (not VI)
+	assert.deepEqual(result.netEndpoints['3.3V'], ['U16:VO']);
+	assert.ok(result.netEndpoints.GND.includes('U16:GND'));
+	assert.ok(result.netEndpoints.SDA.includes('U13:GPIO4'));
+	assert.equal(result.netEndpoints.ANT, undefined);
+});
