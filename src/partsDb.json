@@ -1,0 +1,203 @@
+{
+	"version": 1,
+	"lcsc": {
+		"C2824683": { "type": "board-esp32-c3-devkitm-1", "kind": "mcu" },
+		"C2913202": { "type": "board-esp32-s3-devkitc-1", "kind": "mcu" },
+		"C5293152": { "type": "board-esp32-c6-devkitm-1", "kind": "mcu" },
+		"C2040": { "type": "board-raspberry-pi-pico", "kind": "mcu" },
+		"C14877": { "type": "board-arduino-uno", "kind": "mcu" },
+		"C5275498": { "type": "board-ch32v003", "kind": "mcu" },
+		"C6186": { "type": "litz-voltage-regulator", "kind": "analog" },
+		"C46749": { "type": "litz-ne555", "kind": "analog" },
+		"C10588": { "type": "litz-lm386", "kind": "analog" },
+		"C7950": { "type": "litz-opamp", "kind": "analog" },
+		"C8545": { "type": "litz-nmos", "kind": "analog" },
+		"C20917": { "type": "litz-pmos", "kind": "analog" },
+		"C2286": { "type": "litz-led", "kind": "io", "attrs": { "color": "red", "vf": 1.8 } },
+		"C72043": { "type": "litz-led", "kind": "io", "attrs": { "color": "green", "vf": 2.2 } },
+		"C72041": { "type": "litz-led", "kind": "io", "attrs": { "color": "blue", "vf": 3.1 } },
+		"C81598": { "type": "litz-diode", "kind": "analog" }
+	},
+	"rules": [
+		{ "keywords": ["ESP32-C3", "ESP32C3"], "type": "board-esp32-c3-devkitm-1", "kind": "mcu" },
+		{ "keywords": ["ESP32-C6", "ESP32C6"], "type": "board-esp32-c6-devkitm-1", "kind": "mcu" },
+		{ "keywords": ["ESP32-S3", "ESP32S3"], "type": "board-esp32-s3-devkitc-1", "kind": "mcu" },
+		{ "keywords": ["ESP32-P4", "ESP32P4"], "type": "board-esp32-p4", "kind": "mcu" },
+		{ "keywords": ["RP2350"], "type": "board-raspberry-pi-pico-2", "kind": "mcu" },
+		{ "keywords": ["RP2040", "PICO"], "type": "board-raspberry-pi-pico", "kind": "mcu" },
+		{ "keywords": ["CH32V003"], "type": "board-ch32v003", "kind": "mcu" },
+		{ "keywords": ["ATMEGA2560", "ARDUINO MEGA"], "type": "board-arduino-mega", "kind": "mcu" },
+		{ "keywords": ["ATMEGA32U4", "LEONARDO"], "type": "board-arduino-leonardo", "kind": "mcu" },
+		{ "keywords": ["ATMEGA328", "ARDUINO UNO"], "type": "board-arduino-uno", "kind": "mcu" },
+		{ "keywords": ["ATTINY85"], "type": "board-attiny85", "kind": "mcu" },
+		{ "keywords": ["STC89C52", "8051"], "type": "board-stc89c52", "kind": "mcu" },
+		{ "keywords": ["ESP32"], "type": "board-esp32-c3-devkitm-1", "kind": "mcu" },
+
+		{ "keywords": ["SN76489"], "type": "litz-sn76489", "kind": "analog" },
+		{ "keywords": ["YM2612"], "type": "litz-ym2612", "kind": "analog" },
+		{ "keywords": ["AY-3-8910", "AY38910"], "type": "litz-ay38910", "kind": "analog" },
+		{ "keywords": ["MOS6581", "6581"], "type": "litz-sid6581", "kind": "analog" },
+		{ "keywords": ["PT2399"], "type": "litz-pt2399", "kind": "analog" },
+		{ "keywords": ["NE555", "555"], "type": "litz-ne555", "kind": "analog" },
+		{ "keywords": ["LM386"], "type": "litz-lm386", "kind": "analog" },
+
+		{ "keywords": ["LM358"], "type": "litz-lm358", "kind": "analog" },
+		{ "keywords": ["TL072", "OPAMP", "OPA"], "type": "litz-opamp", "kind": "analog" },
+		{ "keywords": ["AMS1117-3.3", "AMS1117-3V3", "AMS1117", "ME6210A33"], "type": "litz-ams1117-3v3", "kind": "analog" },
+		{ "keywords": ["7805"], "type": "litz-7805", "kind": "analog" },
+		{ "keywords": ["ME6211", "XC6206", "LM317", "LDO"], "type": "litz-voltage-regulator", "kind": "analog" },
+		{ "keywords": ["PMOS", "AO3401", "CJ3401", "SI2301"], "type": "litz-pmos", "kind": "analog" },
+		{ "keywords": ["MOSFET", "NMOS", "IRF", "2N7002"], "type": "litz-nmos", "kind": "analog" },
+		{ "keywords": ["2N3904", "NPN", "2N2222", "S8050", "BC547"], "type": "litz-bjt-2n3904", "kind": "analog" },
+		{ "keywords": ["2N3906", "PNP", "S8550"], "type": "litz-bjt-2n3906", "kind": "analog" },
+
+		{ "keywords": ["WS2812", "NEOPIXEL"], "type": "litz-neopixel", "kind": "io" },
+		{ "keywords": ["SH1106"], "type": "litz-sh1106", "kind": "io" },
+		{ "keywords": ["SSD1306", "OLED"], "type": "litz-ssd1306", "kind": "io" },
+		{ "keywords": ["ST7789"], "type": "litz-st7789", "kind": "io" },
+		{ "keywords": ["ILI9341"], "type": "litz-ili9341", "kind": "io" },
+		{ "keywords": ["74HC164"], "type": "litz-74hc164", "kind": "io" },
+		{ "keywords": ["74HC595"], "type": "litz-74hc595", "kind": "io" },
+		{ "keywords": ["74HC74"], "type": "litz-74hc74", "kind": "io" },
+		{ "keywords": ["74HC245"], "type": "litz-74hc245", "kind": "io" },
+		{ "keywords": ["BMP280"], "type": "litz-bmp280", "kind": "io" },
+		{ "keywords": ["MPU6050"], "type": "litz-mpu6050", "kind": "io" },
+		{ "keywords": ["INA219"], "type": "litz-ina219", "kind": "analog" },
+		{ "keywords": ["DHT22"], "type": "litz-dht22", "kind": "io" },
+
+		{ "keywords": ["BRIDGE", "MB6S", "MB10F", "DB107", "KBP"], "type": "litz-bridge-rectifier", "kind": "analog" },
+		{ "keywords": ["TVS", "SMBJ", "SMAJ", "PESD"], "type": "litz-tvs", "kind": "analog" },
+		{ "keywords": ["1N5819"], "type": "litz-schottky-1n5819", "kind": "analog" },
+		{ "keywords": ["SS34"], "type": "litz-schottky-ss34", "kind": "analog" }
+	],
+	"pinRules": {
+		"board-esp32-c3": {
+			"aliases": {
+				"XTAL_32K_P": "GPIO0",
+				"XTAL_32K_N": "GPIO1",
+				"MTMS": "GPIO4",
+				"MTDI": "GPIO5",
+				"MTCK": "GPIO6",
+				"MTDO": "GPIO7",
+				"U0RXD": "GPIO20",
+				"U0TXD": "GPIO21",
+				"CHIP_EN": null,
+				"LNA_IN": null,
+				"XTAL_N": null,
+				"XTAL_P": null,
+				"SPIQ": null,
+				"SPICLK": null,
+				"SPID": null,
+				"SPIHD": null,
+				"SPIWP": null,
+				"SPICS0": null,
+				"VDD_SPI": null
+			}
+		},
+		"board-esp32-s3": {
+			"aliases": {
+				"EN": null,
+				"CHIP_EN": null,
+				"CHIP_PU": null,
+				"RXD0": "GPIO44",
+				"TXD0": "GPIO43"
+			}
+		},
+		"board-ch32v003": {
+			"aliases": {
+				"VDD": "3V3"
+			},
+			"slashPrefixRegex": "^P[ACD]\\d+$"
+		},
+		"litz-ina219": {
+			"aliases": {
+				"VS": "VCC",
+				"VCC": "VCC",
+				"VDD": "VCC",
+				"GND": "GND",
+				"VSS": "GND",
+				"SDA": "SDA",
+				"SCL": "SCL",
+				"VIN+": "VIN+",
+				"IN+": "VIN+",
+				"VIN-": "VIN-",
+				"IN-": "VIN-",
+				"A0": null,
+				"A1": null,
+				"VBUS": null
+			}
+		},
+		"litz-neopixel": {
+			"aliases": {
+				"GND": "VSS",
+				"VSS": "VSS",
+				"VDD": "VDD",
+				"VCC": "VDD",
+				"DOU": "DOUT",
+				"DOUT": "DOUT",
+				"DIN": "DIN",
+				"DI": "DIN"
+			}
+		},
+		"litz-ne555": {
+			"pinNumbers": {
+				"1": "GND",
+				"2": "TRIG",
+				"3": "OUT",
+				"4": "RESET",
+				"5": "CTRL",
+				"6": "THRES",
+				"7": "DISCH",
+				"8": "VCC"
+			}
+		},
+		"litz-lm386": {
+			"pinNumbers": {
+				"1": "GAIN1",
+				"2": "IN-",
+				"3": "IN+",
+				"4": "GND",
+				"5": "OUT",
+				"6": "VS",
+				"7": "BYPASS",
+				"8": "GAIN8"
+			}
+		},
+		"litz-ams1117-3v3": {
+			"containsAliases": [
+				{ "match": "GND", "pin": "GND" },
+				{ "match": "VSS", "pin": "GND" },
+				{ "match": "ADJ", "pin": "GND" },
+				{ "match": "OUT", "pin": "VO" },
+				{ "match": "IN", "pin": "VI" }
+			],
+			"aliases": {
+				"VO": "VO",
+				"VI": "VI"
+			},
+			"pinNumbers": {
+				"1": "VI",
+				"2": "GND",
+				"3": "VO"
+			}
+		},
+		"litz-7805": {
+			"containsAliases": [
+				{ "match": "GND", "pin": "GND" },
+				{ "match": "VSS", "pin": "GND" },
+				{ "match": "ADJ", "pin": "GND" },
+				{ "match": "OUT", "pin": "VO" },
+				{ "match": "IN", "pin": "VI" }
+			],
+			"aliases": {
+				"VO": "VO",
+				"VI": "VI"
+			},
+			"pinNumbers": {
+				"1": "VI",
+				"2": "GND",
+				"3": "VO"
+			}
+		}
+	}
+}
