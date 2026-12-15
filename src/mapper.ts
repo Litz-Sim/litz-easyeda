@@ -360,7 +360,7 @@ function classifyComponent(comp: EdaComponentInfo, litzId: string): Classificati
 
 	// Displays & Peripherals
 	if (hay.includes('WS2812') || hay.includes('NEOPIXEL'))
-		return { type: 'litz-ws2812b', kind: 'io', source: 'rule' };
+		return { type: 'litz-neopixel', kind: 'io', source: 'rule' };
 	if (hay.includes('SH1106'))
 		return { type: 'litz-sh1106', kind: 'io', source: 'rule' };
 	if (hay.includes('SSD1306') || hay.includes('OLED'))
@@ -477,10 +477,26 @@ export function normalizeLitzPin(
 	if (type.startsWith('board-')) {
 		if (nameUpper === 'GND' || nameUpper === 'VSS' || nameUpper === 'EP' || nameUpper === 'EPAD')
 			return 'GND';
-		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3' || nameUpper === 'VDD3V3' || nameUpper === 'VDD3P3' || nameUpper === 'VDD3P3_RTC' || nameUpper === 'VDD3P3_CPU' || nameUpper === 'VDDA')
+		if (nameUpper === '3V3' || nameUpper === '3.3V' || nameUpper === 'VCC3V3' || nameUpper === 'VDD3V3' || nameUpper === 'VDD3P3' || nameUpper === 'VDD3P3_RTC' || nameUpper === 'VDD3P3_CPU' || nameUpper === 'VDDA' || (type.includes('ch32v003') && nameUpper === 'VDD'))
 			return '3V3';
 		if (nameUpper === '5V' || nameUpper === 'VBUS' || nameUpper === 'VIN')
 			return '5V';
+		if (type.includes('ch32v003')) {
+			const head = nameUpper.split('/')[0] ?? '';
+			if (/^P[ACD]\d+$/.test(head))
+				return head;
+		}
+		if (type.includes('esp32-s3')) {
+			const s3Alias: Record<string, string | null> = {
+				EN: null,
+				CHIP_EN: null,
+				CHIP_PU: null,
+				RXD0: 'GPIO44',
+				TXD0: 'GPIO43',
+			};
+			if (nameUpper in s3Alias)
+				return s3Alias[nameUpper];
+		}
 		if (type.includes('esp32-c3')) {
 			const c3Alias: Record<string, string | null> = {
 				XTAL_32K_P: 'GPIO0',
@@ -578,13 +594,43 @@ export function normalizeLitzPin(
 		return numTrim === '2' ? 'C' : 'A';
 	}
 
-	if (type === 'litz-7805' || type === 'litz-ams1117-3v3') {
-		if (nameUpper === 'IN' || nameUpper === 'VIN' || nameUpper === 'VI')
-			return 'VI';
-		if (nameUpper === 'OUT' || nameUpper === 'VOUT' || nameUpper === 'VO')
-			return 'VO';
-		if (nameUpper === 'GND' || nameUpper === 'VSS' || nameUpper === 'ADJ')
+	if (type === 'litz-ina219') {
+		if (nameUpper === 'VS' || nameUpper === 'VCC' || nameUpper === 'VDD')
+			return 'VCC';
+		if (nameUpper === 'GND' || nameUpper === 'VSS')
 			return 'GND';
+		if (nameUpper === 'SDA')
+			return 'SDA';
+		if (nameUpper === 'SCL')
+			return 'SCL';
+		if (nameUpper === 'VIN+' || nameUpper === 'IN+')
+			return 'VIN+';
+		if (nameUpper === 'VIN-' || nameUpper === 'IN-')
+			return 'VIN-';
+		if (nameUpper === 'A0' || nameUpper === 'A1' || nameUpper === 'VBUS')
+			return null;
+		return pinName.trim() || numTrim;
+	}
+
+	if (type === 'litz-neopixel') {
+		if (nameUpper === 'GND' || nameUpper === 'VSS')
+			return 'VSS';
+		if (nameUpper === 'VDD' || nameUpper === 'VCC')
+			return 'VDD';
+		if (nameUpper === 'DOU' || nameUpper === 'DOUT')
+			return 'DOUT';
+		if (nameUpper === 'DIN' || nameUpper === 'DI')
+			return 'DIN';
+		return pinName.trim() || numTrim;
+	}
+
+	if (type === 'litz-7805' || type === 'litz-ams1117-3v3') {
+		if (nameUpper.includes('GND') || nameUpper.includes('VSS') || nameUpper.includes('ADJ'))
+			return 'GND';
+		if (nameUpper === 'OUT' || nameUpper === 'VOUT' || nameUpper === 'VO' || nameUpper.includes('OUT'))
+			return 'VO';
+		if (nameUpper === 'IN' || nameUpper === 'VIN' || nameUpper === 'VI' || nameUpper.includes('IN'))
+			return 'VI';
 		if (numTrim === '1')
 			return 'VI';
 		if (numTrim === '3')
