@@ -27,17 +27,23 @@ export interface CachedPartRule {
 
 const STORAGE_KEY = 'litz:part-cache:v1';
 const memoryStore = new Map<string, CachedPartRule>();
+let hydratedFromStorage = false;
+let cachedSnapshot: Record<string, CachedPartRule> | null = null;
 
 function normalizeKey(raw: string): string {
 	return raw.trim().toUpperCase();
 }
 
 export function loadPartCache(): Record<string, CachedPartRule> {
+	if (cachedSnapshot && hydratedFromStorage)
+		return cachedSnapshot;
 	try {
 		if (typeof eda !== 'undefined' && eda?.sys_Storage) {
 			const saved = eda.sys_Storage.getExtensionUserConfig(STORAGE_KEY);
+			hydratedFromStorage = true;
 			if (saved && typeof saved === 'object') {
-				return saved as Record<string, CachedPartRule>;
+				cachedSnapshot = saved as Record<string, CachedPartRule>;
+				return cachedSnapshot;
 			}
 		}
 	}
@@ -48,6 +54,7 @@ export function loadPartCache(): Record<string, CachedPartRule> {
 	for (const [k, v] of memoryStore.entries()) {
 		out[k] = v;
 	}
+	cachedSnapshot = out;
 	return out;
 }
 
@@ -59,6 +66,7 @@ export async function savePartCacheRule(rule: Omit<CachedPartRule, 'updatedAt'>)
 		updatedAt: Date.now(),
 	};
 	memoryStore.set(key, full);
+	cachedSnapshot = null;
 
 	try {
 		if (typeof eda !== 'undefined' && eda?.sys_Storage) {
@@ -76,6 +84,7 @@ export async function savePartCacheRule(rule: Omit<CachedPartRule, 'updatedAt'>)
 export async function removePartCacheRule(rawKey: string): Promise<boolean> {
 	const key = normalizeKey(rawKey);
 	const existed = memoryStore.delete(key);
+	cachedSnapshot = null;
 	try {
 		if (typeof eda !== 'undefined' && eda?.sys_Storage) {
 			const current = loadPartCache();

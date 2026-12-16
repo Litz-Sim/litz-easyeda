@@ -1,130 +1,29 @@
-import type { DecodeRecord, ProbeRecord } from '@litz-sim/litz';
 import type { FirmwareImageKind } from '../boardManager.ts';
 import type { HealthReport } from '../health.ts';
-import type { SimStatePayload } from './types.ts';
-import { loadPartCache } from '../cache.ts';
 import { EditorLinkClient } from '../editorLink.ts';
 import { analyzeCircuitHealth } from '../health.ts';
 import { mapSchematicToLitz } from '../mapper.ts';
 import { dispatchMcpTool } from '../mcpBridge.ts';
-import { collectPackageManifests, collectPackageSpiceMap, listPartPackageSummaries } from '../partPackages.ts';
-import { afterStaging, rawPaste, storageBootstrap } from '../python.ts';
+import { collectPackageManifests, collectPackageSpiceMap } from '../partPackages.ts';
+import { rawPaste, storageBootstrap } from '../python.ts';
 import { extractActiveSchematic } from '../schematic.ts';
 import { bindVendorModelsToSession } from '../spice.ts';
 import { highlightVoltageHotspots } from '../writeback.ts';
+import { drainSerialChannels } from './pythonRunner.ts';
 import { buildEffectiveDiagram, selectAutoSolverMode } from './schematicSync.ts';
 import {
 	boardManager,
-	buildNamedControls,
-	buildProbeCandidates,
-	buildStorageParts,
-	captureDisplayFrame,
 	drainAudioIfActive,
 	emitLog,
 	engineState,
 	ensureLitz,
-	flushPendingAudioBase64,
 	hydrateStudioPrefsOnce,
-	readDebugSnapshot,
 	readExtBytesCached,
 	stopLoop,
 } from './state.ts';
-import { TOPIC_SIM_STATE } from './types.ts';
+import { publishState as publishStateWithCli } from './statePublisher.ts';
 
-function filterBoardOutput(boardId: string, chunk: string): string {
-	const plan = engineState.pythonPlans.get(boardId);
-	if (!plan || !plan.quiet)
-		return chunk;
-	const simMs = engineState.session?.ms ?? 0;
-	if (simMs > plan.quietUntil && plan.quietUntil > 0) {
-		plan.quiet = false;
-		return chunk;
-	}
-	plan.quietText = (plan.quietText + chunk).slice(-1000);
-	const after = afterStaging(plan.quietText);
-	if (after === null)
-		return '';
-	plan.quiet = false;
-	plan.quietText = '';
-	return after;
-}
-
-function advancePython(boardId: string, chunk: string): void {
-	const plan = engineState.pythonPlans.get(boardId);
-	if (!plan || !engineState.session || plan.phase === 'done' || plan.phase === 'error')
-		return;
-	plan.console = (plan.console + chunk).slice(-800);
-	if (plan.phase === 'wait') {
-		if (plan.console.includes('>>>')) {
-			plan.phase = 'paste';
-			plan.console = '';
-			plan.quiet = true;
-		}
-		else {
-			const now = Date.now();
-			if (plan.runtime === 'circuitpython' && now - plan.lastNudge > 400) {
-				engineState.session.serial.writeBoard(boardId, '\x03');
-				plan.lastNudge = now;
-			}
-			if ((engineState.session.ms ?? 0) - plan.startedMs > 15_000) {
-				plan.phase = 'error';
-				emitLog(`${boardId}: 等待 Python REPL 提示符超时`);
-			}
-			return;
-		}
-	}
-	const now = Date.now();
-	if (now - plan.lastSend < 16)
-		return;
-	plan.lastSend = now;
-	const next = plan.payload.slice(plan.offset, plan.offset + 16).join('');
-	if (next) {
-		engineState.session.serial.writeBoard(boardId, next);
-		plan.offset += 16;
-	}
-	if (plan.offset >= plan.payload.length) {
-		plan.phase = 'done';
-		plan.quietUntil = (engineState.session.ms ?? 0) + 1500;
-		emitLog(`${boardId}: 已自动写入并启动 ${plan.entry}`);
-	}
-}
-
-export function drainSerialChannels(): { merged: string; byBoard: Record<string, string>; hasByBoard: boolean } {
-	if (!engineState.session)
-		return { merged: '', byBoard: {}, hasByBoard: false };
-	const boards = engineState.session.boards();
-	if (boards.length <= 1) {
-		const singleId = boards[0]?.id ?? 'esp';
-		const raw = boards.length === 1 ? engineState.session.serial.takeBoard(singleId) : engineState.session.serial.take();
-		advancePython(singleId, raw);
-		// eslint-disable-next-line no-control-regex
-		const visible = filterBoardOutput(singleId, raw).replace(/[\x00-\x08\v\f\x0E-\x1A\x1C-\x1F]/g, '');
-		return {
-			merged: visible,
-			byBoard: visible ? { [singleId]: visible } : {},
-			hasByBoard: Boolean(visible),
-		};
-	}
-	let merged = '';
-	const byBoard: Record<string, string> = {};
-	let hasByBoard = false;
-	for (const b of boards) {
-		const chunk = engineState.session.serial.takeBoard(b.id);
-		advancePython(b.id, chunk);
-		// eslint-disable-next-line no-control-regex
-		const visible = filterBoardOutput(b.id, chunk).replace(/[\x00-\x08\v\f\x0E-\x1A\x1C-\x1F]/g, '');
-		if (!visible)
-			continue;
-		byBoard[b.id] = visible;
-		hasByBoard = true;
-		const prefixed = visible
-			.split('\n')
-			.map(line => (line ? `[${b.id}] ${line}` : ''))
-			.join('\n');
-		merged += prefixed;
-	}
-	return { merged, byBoard, hasByBoard };
-}
+export { drainSerialChannels };
 
 export const editorLink = new EditorLinkClient({
 	onStatus: (cliStatus) => {
@@ -225,83 +124,7 @@ export function publishState(
 	serialBoardId?: string,
 	serialChunks?: Record<string, string>,
 ): void {
-	const ledsMeta = engineState.currentMapping?.mapped.filter(m => m.litzType === 'litz-led') ?? [];
-	const buttonsMeta = engineState.currentMapping?.mapped.filter(m => m.litzType === 'litz-pushbutton') ?? [];
-	const potsMeta = engineState.currentMapping?.mapped.filter(m => m.litzType === 'litz-potentiometer') ?? [];
-
-	const leds = ledsMeta.map((l) => {
-		const part = engineState.session?.part(l.litzId) as { state?: string } | null;
-		return { id: l.litzId, designator: l.designator, on: part?.state === 'on' };
-	});
-
-	const scope = engineState.session
-		? engineState.session.scope()
-		: { ms: 0, probes: [] as ProbeRecord[], decodes: [] as DecodeRecord[] };
-
-	if (engineState.session && Date.now() - engineState.lastHealthAt > 1200) {
-		engineState.lastHealthAt = Date.now();
-		engineState.lastHealthReport = analyzeCircuitHealth(engineState.session, engineState.currentMapping, scope.probes);
-	}
-
-	const boards = engineState.session
-		? engineState.session.boards().map(b => ({ index: b.index, id: b.id, name: b.name }))
-		: [];
-
-	const audioChunkBase64 = flushPendingAudioBase64();
-
-	const payload: SimStatePayload = {
-		status,
-		error,
-		running: engineState.running,
-		analog: engineState.analog,
-		solverMode: engineState.solverMode,
-		parasiticsEnabled: engineState.parasiticsEnabled,
-		injectedParasitics: engineState.currentInjectedParasitics,
-		speedMultiplier: engineState.speedMultiplier,
-		firmwareName: engineState.firmwareName || undefined,
-		ms: scope.ms,
-		chipName: engineState.session ? engineState.session.chip().name : 'Litz',
-		stopWord: engineState.session ? engineState.session.stop : 'idle',
-		fault: engineState.session ? engineState.session.fault : null,
-		heap: engineState.session ? engineState.session.heap() : null,
-		boards,
-		boardSlots: boardManager.getSummaries(),
-		selectedBoardId: boardManager.getSelectedBoardId(),
-		leds,
-		buttons: buttonsMeta.map(b => ({ id: b.litzId, designator: b.designator })),
-		pots: potsMeta.map(p => ({ id: p.litzId, designator: p.designator, value: engineState.potValues.get(p.litzId) ?? 500 })),
-		namedControls: buildNamedControls(),
-		probes: scope.probes,
-		probeCandidates: buildProbeCandidates(),
-		decodes: scope.decodes,
-		mapped: engineState.currentMapping?.mapped ?? [],
-		unmapped: engineState.currentMapping?.unmapped ?? [],
-		customParts: Object.values(loadPartCache()).sort((a, b) => b.updatedAt - a.updatedAt),
-		partPackages: listPartPackageSummaries(),
-		health: engineState.lastHealthReport,
-		debug: readDebugSnapshot(),
-		...(engineState.cachedSpiceDeck ? { spiceDeck: engineState.cachedSpiceDeck } : {}),
-		...(engineState.cachedAcSweep ? { acSweep: engineState.cachedAcSweep } : {}),
-		...(engineState.cachedParametricAc ? { parametricAc: engineState.cachedParametricAc } : {}),
-		...(engineState.cachedDcOp ? { dcOp: engineState.cachedDcOp } : {}),
-		...(engineState.cachedScopeFft ? { scopeFft: engineState.cachedScopeFft } : {}),
-		...(engineState.cachedScopeMath ? { scopeMath: engineState.cachedScopeMath } : {}),
-		...(engineState.cachedMonteCarlo ? { monteCarlo: engineState.cachedMonteCarlo } : {}),
-		storageParts: buildStorageParts(),
-		displayFrame: captureDisplayFrame(),
-		hasTouch: engineState.hasTouchPanel,
-		audioActive: engineState.audioActive,
-		audioSampleRate: engineState.audioSampleRate,
-		audioChannels: engineState.audioChannels,
-		...(audioChunkBase64 ? { audioChunkBase64 } : {}),
-		cliStatus: editorLink.getStatus(),
-		...(engineState.lastCliUrl ? { lastCliUrl: engineState.lastCliUrl } : {}),
-		...(engineState.cachedCliProjects ? { cliProjects: engineState.cachedCliProjects } : {}),
-		serialChunk,
-		...(serialChunks ? { serialChunks } : {}),
-		serialBoardId,
-	};
-	eda.sys_MessageBus.publish(TOPIC_SIM_STATE, payload);
+	publishStateWithCli(status, error, serialChunk, serialBoardId, serialChunks, editorLink.getStatus());
 }
 
 export function startLoop(): void {

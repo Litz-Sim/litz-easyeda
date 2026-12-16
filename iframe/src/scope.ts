@@ -1,6 +1,14 @@
 import type { DecodeRecord, ProbeRecord } from '@litz-sim/litz';
 import type { SimStatePayload } from '../../src/engine';
 import { sendCmd } from './bridge';
+import {
+	formatProbeStat,
+	formatTimeAxis,
+	lowerBoundTuple,
+	niceStepNs,
+	sampleProbeValueAt,
+	upperBoundTuple,
+} from './scopeMath';
 
 const probeBarEl = document.querySelector<HTMLDivElement>('#probe-bar')!;
 const cursorReadoutEl = document.querySelector<HTMLSpanElement>('#cursor-readout')!;
@@ -18,10 +26,6 @@ const scopeZoomInBtn = document.querySelector<HTMLButtonElement>('#scope-zoom-in
 const scopeFitBtn = document.querySelector<HTMLButtonElement>('#scope-fit')!;
 const scopeFollowBtn = document.querySelector<HTMLButtonElement>('#scope-follow')!;
 const scopeLockRefBtn = document.querySelector<HTMLButtonElement>('#scope-lock-ref')!;
-const scopeEmptyEl = document.querySelector<HTMLDivElement>('#scope-empty');
-const scopeQuickListEl = document.querySelector<HTMLDivElement>('#scope-quick-list');
-
-const TRACE_COLORS = ['#4ade80', '#fbbf24', '#60a5fa', '#f472b6', '#a78bfa', '#2dd4bf'];
 
 const SCOPE_GUTTER_W = 110;
 const SCOPE_AXIS_H = 22;
@@ -76,47 +80,19 @@ export function renderProbeCandidates(candidates: SimStatePayload['probeCandidat
 		opt.label = c.label;
 		probeCandidatesEl.appendChild(opt);
 	}
-	if (scopeQuickListEl) {
-		scopeQuickListEl.innerHTML = '';
-		for (const c of candidates.slice(0, 6)) {
-			const btn = document.createElement('button');
-			btn.type = 'button';
-			btn.textContent = `+ ${c.label || c.point}`;
-			btn.addEventListener('click', () => sendCmd({ cmd: 'add-probe', point: c.point }));
-			scopeQuickListEl.appendChild(btn);
-		}
-		if (candidates.length === 0) {
-			const selBtn = document.createElement('button');
-			selBtn.type = 'button';
-			selBtn.textContent = '从原理图选中添加探针';
-			selBtn.addEventListener('click', () => sendCmd({ cmd: 'add-probe-from-selection' }));
-			scopeQuickListEl.appendChild(selBtn);
-		}
-	}
 }
 
-function formatProbeStat(rec: ProbeRecord): string {
-	const freq = rec.frequency_hz ? ` ${rec.frequency_hz.toFixed(1)}Hz` : '';
-	const duty = rec.duty !== null && rec.duty !== undefined ? ` ${(rec.duty * 100).toFixed(0)}%` : '';
-	const vpp = (rec.max_volts !== null && rec.min_volts !== null)
-		? ` Vpp:${(rec.max_volts - rec.min_volts).toFixed(2)}V`
-		: (rec.max_volts !== null && rec.max_volts !== undefined ? ` ${rec.max_volts.toFixed(2)}V` : '');
-	return `${freq}${duty}${vpp}`;
-}
+// Scope math helpers moved to ./scopeMath.ts
 
 export function renderProbeBar(records: ProbeRecord[]): void {
-	scopeEmptyEl?.classList.toggle('hidden', records.length > 0);
 	const structKey = records.map(r => `${r.point}:${r.name}`).join('|');
 	if (structKey !== lastProbeBarStructKey) {
 		lastProbeBarStructKey = structKey;
 		probeBarEl.innerHTML = '';
-		records.forEach((rec, idx) => {
+		for (const rec of records) {
 			const pill = document.createElement('span');
 			pill.className = 'probe-pill';
 			pill.dataset.probePoint = rec.point;
-			const dot = document.createElement('span');
-			dot.className = 'probe-dot';
-			dot.style.background = TRACE_COLORS[idx % TRACE_COLORS.length];
 			const label = document.createElement('span');
 			label.textContent = rec.name !== rec.point ? `${rec.name} (${rec.point})` : rec.point;
 			const stat = document.createElement('span');
@@ -128,16 +104,12 @@ export function renderProbeBar(records: ProbeRecord[]): void {
 			rmBtn.className = 'probe-remove';
 			rmBtn.title = '移除探针';
 			rmBtn.textContent = '×';
-			rmBtn.addEventListener('click', (ev) => {
-				ev.stopPropagation();
-				sendCmd({ cmd: 'remove-probe', point: rec.point });
-			});
-			pill.appendChild(dot);
+			rmBtn.addEventListener('click', () => sendCmd({ cmd: 'remove-probe', point: rec.point }));
 			pill.appendChild(label);
 			pill.appendChild(stat);
 			pill.appendChild(rmBtn);
 			probeBarEl.appendChild(pill);
-		});
+		}
 		return;
 	}
 
@@ -151,67 +123,7 @@ export function renderProbeBar(records: ProbeRecord[]): void {
 	}
 }
 
-function formatTimeAxis(ns: number): string {
-	const abs = Math.abs(ns);
-	if (abs >= 1_000_000_000)
-		return `${(ns / 1_000_000_000).toFixed(2)} s`;
-	if (abs >= 1_000_000)
-		return `${(ns / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2)} ms`;
-	if (abs >= 1_000)
-		return `${(ns / 1_000).toFixed(1)} µs`;
-	return `${Math.round(ns)} ns`;
-}
-
-function niceStepNs(spanNs: number, targetTicks = 6): number {
-	const raw = Math.max(1, spanNs / Math.max(1, targetTicks));
-	const mag = 10 ** Math.floor(Math.log10(raw));
-	const norm = raw / mag;
-	if (norm <= 1)
-		return 1 * mag;
-	if (norm <= 2)
-		return 2 * mag;
-	if (norm <= 5)
-		return 5 * mag;
-	return 10 * mag;
-}
-
-function upperBoundTuple(pts: ReadonlyArray<readonly [number, number]>, targetNs: number): number {
-	let lo = 0;
-	let hi = pts.length;
-	while (lo < hi) {
-		const mid = (lo + hi) >>> 1;
-		if (pts[mid][0] <= targetNs)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
-function lowerBoundTuple(pts: ReadonlyArray<readonly [number, number]>, targetNs: number): number {
-	let lo = 0;
-	let hi = pts.length;
-	while (lo < hi) {
-		const mid = (lo + hi) >>> 1;
-		if (pts[mid][0] < targetNs)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
-function sampleProbeValueAt(rec: ProbeRecord, tNs: number): string | null {
-	if (rec.volts.length > 0) {
-		const idx = Math.max(0, upperBoundTuple(rec.volts, tNs) - 1);
-		return `${rec.volts[idx][1].toFixed(2)}V`;
-	}
-	if (rec.digital.length > 0) {
-		const idx = Math.max(0, upperBoundTuple(rec.digital, tNs) - 1);
-		return rec.digital[idx][1] ? 'H (1)' : 'L (0)';
-	}
-	return null;
-}
+// Time axis & binary search helpers imported from ./scopeMath.ts
 
 function drawAnalogWaveformDecimated(
 	ctx: CanvasRenderingContext2D,

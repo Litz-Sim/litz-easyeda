@@ -1,5 +1,11 @@
 # 更新日志 (Changelog)
 
+## v0.8.1
+
+- 新增声明式器件与引脚规则库 `src/partsDb.json` / `src/partsDb.ts`，支持 `CH32V003`、`INA219`、`AMS1117 ADJ/GND`、`WS2812B`（`litz-neopixel`）与 `ESP32-S3` 映射。
+- 拆分代码结构：抽离 `iframe/src/styles/studio.css`、`iframe/src/scopeMath.ts`、`src/engine/cmdAnalysis.ts`、`src/engine/cmdExportAndParts.ts`、`src/engine/pythonRunner.ts` 与 `src/engine/statePublisher.ts`。
+- 性能优化：`loadPartCache()` 增加内存快照缓存，运行中跳过高频 `readDebugSnapshot()` 并降频 `analyzeCircuitHealth()` 求解。
+
 ## v0.8.0
 
 - 重构宿主引擎（`src/engine/`）与前端监控模块（`iframe/src/`），提升可维护性与打包构建一致性。
