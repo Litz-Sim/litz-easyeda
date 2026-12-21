@@ -1,4 +1,4 @@
-import type { SimStatePayload } from '../../src/engine';
+import type { SimStateDelta, SimStatePayload } from '../../src/engine';
 import { initBoardsTab, renderBoardsTab, renderStorageParts, syncCodeEditorOnState } from './boards';
 import { hasEdaBus, initNavigation, log, sendCmd, setStatus, subscribeEdaBus, switchTab } from './bridge';
 import { initDiagnostics, renderDebugTab, renderDecodes, renderHealth, syncParametricTargetOptions } from './diagnostics';
@@ -20,6 +20,7 @@ const audioBtn = document.querySelector<HTMLButtonElement>('#audio-btn')!;
 const cliPill = document.querySelector<HTMLSpanElement>('#cli-pill')!;
 const btnMapperSync = document.querySelector<HTMLButtonElement>('#btn-mapper-sync')!;
 const btnSyncAllPages = document.querySelector<HTMLButtonElement>('#btn-sync-all-pages')!;
+const profilerToggle = document.querySelector<HTMLButtonElement>('#profiler-toggle');
 
 const cliForm = document.querySelector<HTMLFormElement>('#cli-form')!;
 const cliUrlInput = document.querySelector<HTMLInputElement>('#cli-url')!;
@@ -33,11 +34,16 @@ const clearLogBtn = document.querySelector<HTMLButtonElement>('#clear-log')!;
 const bootLogEl = document.querySelector<HTMLPreElement>('#boot-log')!;
 
 let currentSelectedBoardId: string | null = null;
+let lastState: SimStatePayload | null = null;
+let profilerEnabled = false;
 let lastSpeedHydrated = false;
 let lastCliUrlHydrated = false;
 
-function applyState(state: SimStatePayload): void {
+function applyState(state: SimStatePayload, structural = true): void {
 	currentSelectedBoardId = state.selectedBoardId;
+	profilerEnabled = Boolean(state.profilerEnabled);
+	if (profilerToggle)
+		profilerToggle.textContent = `性能 Profiler：${profilerEnabled ? '关' : '开'}`;
 	const customTotal = updateCustomPartsState(state.customParts ?? [], state.partPackages ?? []);
 
 	if (!lastSpeedHydrated && state.speedMultiplier) {
@@ -79,33 +85,48 @@ function applyState(state: SimStatePayload): void {
 	if (state.audioActive && state.audioChunkBase64)
 		playLiveAudioChunk(state.audioChunkBase64, state.audioSampleRate, state.audioChannels);
 
-	renderSerialSubtabs(state.boards);
+	if (structural)
+		renderSerialSubtabs(state.boards);
 	renderIoBar(state);
 	renderDisplayFrame(state.displayFrame, state.hasTouch);
 	setScopeMeta(`${state.ms.toFixed(1)} ms · ${state.probes.length} 探针${state.heap ? ` · Heap ${Math.round(state.heap / 1024)}KB` : ''}`);
-	renderProbeCandidates(state.probeCandidates ?? []);
 	renderProbeBar(state.probes);
 	drawScope(state.probes, state.ms, state.decodes);
-	syncCodeEditorOnState(state.boardSlots, state.selectedBoardId);
-	renderBoardsTab(state.boardSlots, state.selectedBoardId);
-	renderStorageParts(state.storageParts ?? []);
-	renderDecodes(state.decodes);
-	renderDebugTab(state.debug, state.boards);
-	syncParametricTargetOptions(state.mapped);
-	renderHealth(
-		state.health,
-		state.injectedParasitics.length,
-		state.spiceDeck,
-		state.acSweep,
-		state.parametricAc,
-		state.dcOp,
-		state.scopeFft,
-		state.scopeMath,
-		state.monteCarlo,
-	);
-	renderMapper(state.mapped, state.unmapped, customTotal);
-	renderCustomPartsList();
+	if (structural) {
+		renderProbeCandidates(state.probeCandidates ?? []);
+		syncCodeEditorOnState(state.boardSlots, state.selectedBoardId);
+		renderBoardsTab(state.boardSlots, state.selectedBoardId);
+		renderStorageParts(state.storageParts ?? []);
+		renderDecodes(state.decodes);
+		renderDebugTab(state.debug, state.boards);
+		syncParametricTargetOptions(state.mapped);
+		renderHealth(
+			state.health,
+			state.injectedParasitics.length,
+			state.spiceDeck,
+			state.acSweep,
+			state.parametricAc,
+			state.dcOp,
+			state.scopeFft,
+			state.scopeMath,
+			state.monteCarlo,
+		);
+		renderMapper(state.mapped, state.unmapped, customTotal);
+		renderCustomPartsList();
+	}
 	updateSerialFromState(state);
+}
+
+function applyStateDelta(delta: SimStateDelta): void {
+	if (!lastState)
+		return;
+	const merged = { ...lastState, ...delta } as SimStatePayload;
+	applyState(merged, false);
+	lastState = { ...merged };
+	delete lastState.serialChunk;
+	delete lastState.serialChunks;
+	delete lastState.audioChunkBase64;
+	delete lastState.displayFrame;
 }
 
 function handleReset(): void {
@@ -181,6 +202,11 @@ function boot(): void {
 		dirtyPill.style.display = 'none';
 		sendCmd({ cmd: 'sync-all-pages' });
 	});
+	profilerToggle?.addEventListener('click', () => {
+		profilerEnabled = !profilerEnabled;
+		profilerToggle.textContent = `性能 Profiler：${profilerEnabled ? '关' : '开'}`;
+		sendCmd({ cmd: 'set-profiler', profiler: profilerEnabled });
+	});
 
 	cliForm.addEventListener('submit', (e) => {
 		e.preventDefault();
@@ -206,7 +232,19 @@ function boot(): void {
 	});
 
 	subscribeEdaBus({
-		onSimState: msg => applyState(msg as SimStatePayload),
+		onSimState: (msg) => {
+			const payload = msg as SimStatePayload | SimStateDelta;
+			if ('delta' in payload && payload.delta) {
+				applyStateDelta(payload);
+				return;
+			}
+			applyState(payload as SimStatePayload);
+			lastState = { ...(payload as SimStatePayload) };
+			delete lastState.serialChunk;
+			delete lastState.serialChunks;
+			delete lastState.audioChunkBase64;
+			delete lastState.displayFrame;
+		},
 		onSchematicDirty: () => {
 			dirtyPill.style.display = 'inline-flex';
 		},

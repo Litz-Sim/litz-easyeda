@@ -1,6 +1,10 @@
 # Litz for EasyEDA Pro
 
-**在嘉立创 EDA 专业版中直接运行 MCU 真实固件 + 模拟/数字混合信号联合仿真**
+> **在打板前，让 EasyEDA 工程真正跑起来。**
+>
+> 从 **原理图 → 固件 → 波形 → 诊断 → 修复 → 再验证**，Litz 把硬件设计从“画完就交付”变成一条可以反复运行、观察和修正的验证闭环。
+
+在嘉立创 EDA 专业版中直接运行 MCU 真实固件，联动模拟/数字混合信号仿真、示波器、协议监控和电气健康诊断。
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Litz-Sim/litz-easyeda/ci.yml?branch=main&style=flat-square&logo=github)](https://github.com/Litz-Sim/litz-easyeda/actions)
 [![Release](https://img.shields.io/github/v/release/Litz-Sim/litz-easyeda?include_prereleases&style=flat-square)](https://github.com/Litz-Sim/litz-easyeda/releases)
@@ -9,15 +13,26 @@
 
 `#嘉立创EDA AI生态热身赛` · 工具生态赛道（EDA 插件）
 
-[功能演示](#-功能演示) · [核心特性](#-核心特性) · [工作原理](#-工作原理) · [支持器件](#-支持器件与映射) · [安装与使用](#-安装与使用) · [示例工程](#-示例工程-eprj3) · [本地开发](#-本地开发与测试)
+[验证闭环](#-验证闭环) · [功能演示](#-功能演示) · [核心特性](#-核心特性) · [工作原理](#-工作原理) · [支持器件](#-支持器件与映射) · [安装与使用](#-安装与使用) · [示例工程](#-示例工程-eprj3) · [本地开发](#-本地开发与测试)
 
 ---
 
 ## 为什么需要 Litz？
 
-嘉立创 EDA 专业版内置的仿真基于 ngspice，擅长纯模拟与离散电路分析，但无法直接加载并运行编译后的 MCU 固件（`.bin` / `.elf` / `.uf2`），也难以验证 GPIO、I2C、SPI、UART 等外设与外围电路的实时交互。
+原理图能表达连接关系，固件能表达控制逻辑，但真正决定板子能否工作的，是两者接在一起后产生的电压、电流、时序和协议波形。传统流程往往要等到打样、焊接、上电之后，才开始发现映射错误、时序不对、驱动不匹配或电气应力超标。
 
-**Litz for EasyEDA Pro** 将基于 Rust + WebAssembly 的固件级混合信号仿真引擎（`@litz-sim/litz`）直接集成到嘉立创 EDA 专业版原理图编辑器中。画完原理图后无需导出文件、无需离开 EDA 界面，即可直接打开示波器与串口监控验证硬件拓扑与固件逻辑。
+Litz 把这段验证过程带回嘉立创 EDA 专业版：直接读取 `.eprj3` 原理图和网表，加载真实 MCU 固件，在仿真工作台观察波形与串口，并把诊断结果回写到原理图。修改之后立即重新运行，直到硬件拓扑和固件行为对上。
+
+## 🔁 验证闭环
+
+| 步骤 | 在 Litz 中完成什么 | 得到什么结果 |
+| :--- | :--- | :--- |
+| **1. 原理图** | 读取多页原理图、网表、器件属性和 PCB 寄生参数 | 电路拓扑进入仿真模型，未映射器件可被定位 |
+| **2. 固件** | 导入 `.bin` / `.elf` / `.uf2`，或运行内置 MicroPython、CircuitPython 和 8051 ASM | MCU 真实代码参与电路运行 |
+| **3. 波形** | 启动混合信号仿真，打开示波器、串口监控、协议解码和游标 | 看到 GPIO、I2C、SPI、UART 及模拟节点的实际响应 |
+| **4. 诊断** | 检查电气应力、压降、功耗、过流、PI/SI、原生 DRC 和 BOM 风险 | 找到异常器件、网络和波形位置 |
+| **5. 修复** | 修改原理图连接或参数，绑定 Custom Part，替换模型或更新固件 | 修复可以直接回到当前 EDA 工程 |
+| **6. 再验证** | 重新同步、运行仿真并对比参考波形 | 在打板前确认修改确实生效 |
 
 ---
 
@@ -84,7 +99,7 @@
 
 ### 方法一：安装预编译 `.eext` 扩展包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.8.1.eext`）。
+1. 前往 [GitHub Releases](https://github.com/Litz-Sim/litz-easyeda/releases) 下载最新的 `litz-easyeda_v*.eext` 文件（或本地构建获取 `build/dist/litz-easyeda_v0.8.3.eext`）。
 2. 打开 **嘉立创 EDA 专业版**（`v3.2+` / `v4.x`），确保已登录账号（EDA 扩展宿主需要有效登录会话）。
 3. 进入 **扩展管理器 -> 本地安装**，选择下载的 `.eext` 文件完成导入。
 
@@ -133,15 +148,15 @@
 
 ```bash
 # 安装依赖
-pnpm install
+npm ci
 
 # 类型检查、代码规范检查与自动化测试
-pnpm exec tsc --noEmit
-pnpm run lint
-pnpm test
+npx tsc --noEmit
+npm run lint
+npm test
 
 # 构建并打包为 .eext 扩展包（输出至 build/dist/）
-pnpm run build
+npm run build
 ```
 
 ### 目录结构

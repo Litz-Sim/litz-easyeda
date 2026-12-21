@@ -1,5 +1,16 @@
 # 更新日志 (Changelog)
 
+## v0.8.3
+
+- 运行时保留 SPICE/MNA，采用 cooperative async stepping 拆分仿真推进，减少单次同步阻塞。
+- 增加增量状态更新，运行中减少状态传输和无关 UI 面板重绘。
+- 增加可开关的运行时 Profiler，记录 MNA、串口、状态发布和调度耗时。
+- 修复 Profiler 开关状态同步与停止仿真后的循环残留问题。
+
+## v0.8.2
+
+- 增加仿真状态增量更新，运行中减少消息传输和无关面板重绘，保持实时刷新频率。
+
 ## v0.8.1
 
 - 新增声明式器件与引脚规则库 `src/partsDb.json` / `src/partsDb.ts`，支持 `CH32V003`、`INA219`、`AMS1117 ADJ/GND`、`WS2812B`（`litz-neopixel`）与 `ESP32-S3` 映射。

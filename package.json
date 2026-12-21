@@ -1,7 +1,7 @@
 {
 	"name": "litz-easyeda",
 	"type": "module",
-	"version": "0.8.1",
+	"version": "0.8.3",
 	"private": true,
 	"description": "Litz firmware-level circuit simulation inside EasyEDA Pro",
 	"author": "RedElectricity",
@@ -16,8 +16,8 @@
 		"fix": "eslint --fix",
 		"test": "node --experimental-strip-types --test tests/*.test.ts",
 		"build:iframe": "ts-node ./build/iframe.ts",
-		"build": "pnpm run compile && pnpm run build:iframe && ts-node ./build/packaged.ts",
-		"debug": "pnpm run build:iframe && ts-node ./build/dev.ts"
+		"build": "npm run compile && npm run build:iframe && ts-node ./build/packaged.ts",
+		"debug": "npm run build:iframe && ts-node ./build/dev.ts"
 	},
 	"dependencies": {
 		"@litz-sim/litz": "0.17.0"

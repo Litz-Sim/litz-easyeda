@@ -27,6 +27,7 @@ export const engineState = {
 	litz: null as Litz | null,
 	session: null as Session | null,
 	running: false,
+	profilerEnabled: false,
 	analog: true,
 	solverMode: '自动: SPICE/MNA',
 	parasiticsEnabled: false,

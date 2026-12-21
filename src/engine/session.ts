@@ -21,7 +21,7 @@ import {
 	readExtBytesCached,
 	stopLoop,
 } from './state.ts';
-import { publishState as publishStateWithCli } from './statePublisher.ts';
+import { publishStateDelta, publishState as publishStateWithCli } from './statePublisher.ts';
 
 export { drainSerialChannels };
 
@@ -127,42 +127,178 @@ export function publishState(
 	publishStateWithCli(status, error, serialChunk, serialBoardId, serialChunks, editorLink.getStatus());
 }
 
+let pendingSerialChunk = '';
+const pendingSerialChunks: Record<string, string> = {};
+let profilerStartedAt = 0;
+let profilerTicks = 0;
+let profilerSlowTicks = 0;
+let profilerQuantumGapTotal = 0;
+let profilerBatchGapTotal = 0;
+let profilerBatchMsTotal = 0;
+let profilerBatches = 0;
+let profilerAdvanceTotal = 0;
+let profilerSerialTotal = 0;
+let profilerPublishTotal = 0;
+let profilerMaxAdvance = 0;
+let profilerMaxPublish = 0;
+let lastProfilerSimStep = 0;
+let lastProfilerQuantumAt = 0;
+let lastProfilerBatchAt = 0;
+
+function resetProfiler(): void {
+	profilerStartedAt = Date.now();
+	profilerTicks = 0;
+	profilerSlowTicks = 0;
+	profilerQuantumGapTotal = 0;
+	profilerBatchGapTotal = 0;
+	profilerBatchMsTotal = 0;
+	profilerBatches = 0;
+	profilerAdvanceTotal = 0;
+	lastProfilerQuantumAt = performance.now();
+	lastProfilerBatchAt = Date.now();
+	profilerSerialTotal = 0;
+	profilerPublishTotal = 0;
+	profilerMaxAdvance = 0;
+	profilerMaxPublish = 0;
+}
+
+function reportProfilerIfDue(): void {
+	if (!engineState.profilerEnabled)
+		return;
+	const elapsed = Date.now() - profilerStartedAt;
+	if (elapsed < 2000)
+		return;
+	const ticks = Math.max(1, profilerTicks);
+	const batches = Math.max(1, profilerBatches);
+	emitLog(`[profiler] quantum=${profilerTicks} slow=${profilerSlowTicks} quantumGap=${(profilerQuantumGapTotal / ticks).toFixed(1)}ms batchGap=${(profilerBatchGapTotal / batches).toFixed(1)}ms batchMs=${(profilerBatchMsTotal / batches).toFixed(1)}ms advance=${(profilerAdvanceTotal / ticks).toFixed(2)}ms maxAdvance=${profilerMaxAdvance.toFixed(2)}ms serial=${(profilerSerialTotal / ticks).toFixed(2)}ms publish=${(profilerPublishTotal / ticks).toFixed(2)}ms maxPublish=${profilerMaxPublish.toFixed(2)}ms simStep=${lastProfilerSimStep.toFixed(2)}ms speed=${engineState.speedMultiplier} analog=${engineState.analog} probes=${engineState.probes.length}`);
+	resetProfiler();
+}
+
+function publishLoopState(status: string, serialNow: ReturnType<typeof drainSerialChannels>): void {
+	if (serialNow.merged)
+		pendingSerialChunk += serialNow.merged;
+	if (serialNow.hasByBoard) {
+		for (const [boardId, chunk] of Object.entries(serialNow.byBoard))
+			pendingSerialChunks[boardId] = (pendingSerialChunks[boardId] ?? '') + chunk;
+	}
+
+	const serialChunk = pendingSerialChunk;
+	const serialChunks = Object.keys(pendingSerialChunks).length > 0 ? { ...pendingSerialChunks } : undefined;
+	pendingSerialChunk = '';
+	for (const boardId of Object.keys(pendingSerialChunks))
+		delete pendingSerialChunks[boardId];
+	publishStateDelta(status, serialChunk || undefined, undefined, serialChunks);
+}
+
+const SIMULATION_QUANTUM_MS = 1;
+let loopGeneration = 0;
+
+function yieldToHost(): Promise<void> {
+	return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+function resetPendingSerial(): void {
+	pendingSerialChunk = '';
+	for (const boardId of Object.keys(pendingSerialChunks))
+		delete pendingSerialChunks[boardId];
+}
+
+function runSimulationQuantum(simElapsed: number): boolean {
+	if (!engineState.session || !engineState.running)
+		return false;
+
+	lastProfilerSimStep = simElapsed;
+	try {
+		const quantumStarted = performance.now();
+		const quantumGap = quantumStarted - lastProfilerQuantumAt;
+		const advanceStarted = engineState.profilerEnabled ? performance.now() : 0;
+		engineState.session.advance(simElapsed);
+		const advanceMs = engineState.profilerEnabled ? performance.now() - advanceStarted : 0;
+		const serialStarted = engineState.profilerEnabled ? performance.now() : 0;
+		drainAudioIfActive();
+		const serialNow = drainSerialChannels();
+		const serialMs = engineState.profilerEnabled ? performance.now() - serialStarted : 0;
+		if (engineState.session.stop === 'breakpoint')
+			engineState.running = false;
+
+		const publishStarted = engineState.profilerEnabled ? performance.now() : 0;
+		publishLoopState(
+			`${engineState.session.chip().name} · ${engineState.session.ms.toFixed(1)} ms`,
+			serialNow,
+		);
+		if (engineState.profilerEnabled) {
+			const publishMs = performance.now() - publishStarted;
+			profilerTicks++;
+			profilerQuantumGapTotal += quantumGap;
+			profilerAdvanceTotal += advanceMs;
+			profilerSerialTotal += serialMs;
+			profilerPublishTotal += publishMs;
+			profilerMaxAdvance = Math.max(profilerMaxAdvance, advanceMs);
+			profilerMaxPublish = Math.max(profilerMaxPublish, publishMs);
+			lastProfilerQuantumAt = performance.now();
+		}
+		return true;
+	}
+	catch (err) {
+		engineState.running = false;
+		const msg = err instanceof Error ? err.message : String(err);
+		emitLog(`advance error: ${msg}`);
+		publishState(msg, true);
+		return false;
+	}
+}
+
+async function simulationLoop(generation: number): Promise<void> {
+	engineState.lastTick = Date.now();
+	resetProfiler();
+	try {
+		while (true) {
+			if (!engineState.running || generation !== loopGeneration)
+				break;
+			const now = Date.now();
+			const wallGap = now - engineState.lastTick;
+			engineState.lastTick = now;
+			const batchStarted = performance.now();
+			const batchGap = now - lastProfilerBatchAt;
+			lastProfilerBatchAt = now;
+			let remaining = engineState.speedMultiplier >= 100
+				? 40
+				: Math.max(0.02, Math.min(wallGap, 40) * engineState.speedMultiplier);
+
+			while (remaining > 0) {
+				if (!engineState.running || generation !== loopGeneration)
+					break;
+				const quantum = Math.min(SIMULATION_QUANTUM_MS, remaining);
+				if (!runSimulationQuantum(quantum))
+					break;
+				remaining -= quantum;
+				if (remaining > 0)
+					await yieldToHost();
+			}
+			if (engineState.profilerEnabled) {
+				profilerBatches++;
+				profilerBatchGapTotal += batchGap;
+				profilerBatchMsTotal += performance.now() - batchStarted;
+				profilerSlowTicks += batchGap > 50 ? 1 : 0;
+				reportProfilerIfDue();
+			}
+			if (engineState.running && generation === loopGeneration)
+				await yieldToHost();
+		}
+	}
+	catch (err) {
+		engineState.running = false;
+		const msg = err instanceof Error ? err.message : String(err);
+		emitLog(`simulation loop error: ${msg}`);
+		publishState(msg, true);
+	}
+}
+
 export function startLoop(): void {
 	stopLoop();
-	engineState.lastTick = Date.now();
-	engineState.tickTimer = setInterval(() => {
-		if (!engineState.session || !engineState.running)
-			return;
-		const now = Date.now();
-		const wallElapsed = Math.min(Math.max(now - engineState.lastTick, 1), 40);
-		engineState.lastTick = now;
-		const simElapsed = engineState.speedMultiplier >= 100
-			? 40
-			: Math.max(0.02, wallElapsed * engineState.speedMultiplier);
-		try {
-			engineState.session.advance(simElapsed);
-			drainAudioIfActive();
-			const serialNow = drainSerialChannels();
-			if (engineState.session.stop === 'breakpoint') {
-				engineState.running = false;
-				stopLoop();
-			}
-			publishState(
-				`${engineState.session.chip().name} · ${engineState.session.ms.toFixed(1)} ms`,
-				false,
-				serialNow.merged || undefined,
-				undefined,
-				serialNow.hasByBoard ? serialNow.byBoard : undefined,
-			);
-		}
-		catch (err) {
-			engineState.running = false;
-			stopLoop();
-			const msg = err instanceof Error ? err.message : String(err);
-			emitLog(`advance error: ${msg}`);
-			publishState(msg, true);
-		}
-	}, 33);
+	resetPendingSerial();
+	loopGeneration++;
+	void simulationLoop(loopGeneration);
 }
 
 export async function startOrRestartSession(): Promise<void> {

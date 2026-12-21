@@ -58,10 +58,13 @@ export async function handleSimCmd(msg: SimCmdMessage): Promise<void> {
 			if (!s())
 				return;
 			engineState.running = !engineState.running;
-			if (engineState.running)
+			if (engineState.running) {
 				startLoop();
-			else
+			}
+			else {
 				stopLoop();
+				emitLog('[profiler] loop stopped');
+			}
 			publishState(`${s()!.chip().name} · ${Math.round(s()!.ms)} ms`);
 			break;
 		}
@@ -97,6 +100,15 @@ export async function handleSimCmd(msg: SimCmdMessage): Promise<void> {
 				undefined,
 				serialNow.hasByBoard ? serialNow.byBoard : undefined,
 			);
+			break;
+		}
+		case 'set-profiler': {
+			engineState.profilerEnabled = Boolean(msg.profiler);
+			if (engineState.profilerEnabled)
+				emitLog('[profiler] enabled; collecting 2s runtime samples');
+			else
+				emitLog('[profiler] disabled');
+			publishState(s() ? `${s()!.chip().name} · ${s()!.ms.toFixed(1)} ms` : '就绪');
 			break;
 		}
 		case 'set-speed': {

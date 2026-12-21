@@ -71,10 +71,15 @@ export interface StoragePartInfo {
 	runtimeFiles: Array<{ path: string; size: number; textPreview?: string; base64: string }>;
 }
 
+export interface SimStateDelta extends Partial<SimStatePayload> {
+	delta: true;
+}
+
 export interface SimStatePayload {
 	status: string;
 	error?: boolean;
 	running: boolean;
+	profilerEnabled: boolean;
 	analog: boolean;
 	solverMode: string;
 	parasiticsEnabled: boolean;
@@ -143,6 +148,7 @@ export interface SimCmdMessage {
 	cmd?: string;
 	analog?: boolean;
 	parasitics?: boolean;
+	profiler?: boolean;
 	speed?: number;
 	stepMs?: number;
 	name?: string;

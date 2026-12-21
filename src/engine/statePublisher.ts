@@ -1,6 +1,6 @@
 import type { DecodeRecord, ProbeRecord } from '@litz-sim/litz';
 import type { EditorLinkStatus } from '../editorLink.ts';
-import type { SimStatePayload } from './types.ts';
+import type { SimStateDelta, SimStatePayload } from './types.ts';
 import { loadPartCache } from '../cache.ts';
 import { analyzeCircuitHealth } from '../health.ts';
 import { listPartPackageSummaries } from '../partPackages.ts';
@@ -57,6 +57,7 @@ export function publishState(
 		status,
 		error,
 		running: engineState.running,
+		profilerEnabled: engineState.profilerEnabled,
 		analog: engineState.analog,
 		solverMode: engineState.solverMode,
 		parasiticsEnabled: engineState.parasiticsEnabled,
@@ -118,4 +119,46 @@ export function publishState(
 		serialBoardId,
 	};
 	eda.sys_MessageBus.publish(TOPIC_SIM_STATE, payload);
+}
+
+export function publishStateDelta(
+	status: string,
+	serialChunk?: string,
+	serialBoardId?: string,
+	serialChunks?: Record<string, string>,
+): void {
+	const session = engineState.session;
+	const scope = session ? session.scope() : { ms: 0, probes: [] as ProbeRecord[], decodes: [] as DecodeRecord[] };
+	const mappedList = engineState.currentMapping?.mapped ?? [];
+	const leds = mappedList
+		.filter(m => m.litzType === 'litz-led')
+		.map((l) => {
+			const part = session?.part(l.litzId) as { state?: string } | null;
+			return { id: l.litzId, designator: l.designator, on: part?.state === 'on' };
+		});
+	const audioChunkBase64 = flushPendingAudioBase64();
+	const delta: SimStateDelta = {
+		delta: true,
+		status,
+		running: engineState.running,
+		profilerEnabled: engineState.profilerEnabled,
+		error: false,
+		ms: scope.ms,
+		chipName: session ? session.chip().name : 'Litz',
+		stopWord: session ? session.stop : 'idle',
+		fault: session ? session.fault : null,
+		heap: session ? session.heap() : null,
+		leds,
+		probes: scope.probes,
+		decodes: scope.decodes,
+		displayFrame: captureDisplayFrame(),
+		audioActive: engineState.audioActive,
+		audioSampleRate: engineState.audioSampleRate,
+		audioChannels: engineState.audioChannels,
+		...(audioChunkBase64 ? { audioChunkBase64 } : {}),
+		...(serialChunk ? { serialChunk } : {}),
+		...(serialChunks ? { serialChunks } : {}),
+		...(serialBoardId ? { serialBoardId } : {}),
+	};
+	eda.sys_MessageBus.publish(TOPIC_SIM_STATE, delta);
 }
